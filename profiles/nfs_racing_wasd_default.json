@@ -1,0 +1,57 @@
+{
+    "mappings": {
+        "throttle_up": {
+            "type": "key",
+            "code": "w",
+            "label": "Key: W"
+        },
+        "throttle_down": {
+            "type": "key",
+            "code": "s",
+            "label": "Key: S"
+        },
+        "yaw_left": {
+            "type": "key",
+            "code": "a",
+            "label": "Key: A"
+        },
+        "yaw_right": {
+            "type": "key",
+            "code": "d",
+            "label": "Key: D"
+        },
+        "pitch_up": {
+            "type": "mouse_move",
+            "direction": "up",
+            "label": "Mouse: Move Up"
+        },
+        "pitch_down": {
+            "type": "mouse_move",
+            "direction": "down",
+            "label": "Mouse: Move Down"
+        },
+        "roll_left": {
+            "type": "mouse_move",
+            "direction": "left",
+            "label": "Mouse: Move Left"
+        },
+        "roll_right": {
+            "type": "mouse_move",
+            "direction": "right",
+            "label": "Mouse: Move Right"
+        },
+        "aux_sw1": {
+            "type": "mouse_click",
+            "button": "left",
+            "label": "Mouse: Left Click"
+        },
+        "aux_sw2": {
+            "type": "mouse_click",
+            "button": "right",
+            "label": "Mouse: Right Click"
+        }
+    },
+    "mouse_speed": 30.0,
+    "expo": 2.5,
+    "deadzone": 50
+}
