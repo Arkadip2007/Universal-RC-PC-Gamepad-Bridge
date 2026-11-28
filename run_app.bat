@@ -1,5 +1,5 @@
 @echo off
-title RC Receiver to PC Keyboard & Mouse Bridge - v1
+title Universal RC Gamepad Configurator - v2
 
 :: Check for Administrative rights and self-elevate
 net session >nul 2>&1
@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
 )
 
 cd /d "%~dp0"
-python rc_gamepad.py
+python app_gui.py
 
 if %ERRORLEVEL% NEQ 0 (
     echo.
