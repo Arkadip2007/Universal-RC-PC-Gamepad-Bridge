@@ -14,14 +14,21 @@ A Windows desktop application that reads live 6/7-channel RC Receiver telemetry 
 
 ---
 
-## Download Pre-Built Releases (No Python Setup Required)
+## Live Gameplay Demo (Click Image to Watch on YouTube)
 
-Choose your preferred edition directly from the **[Releases](https://github.com/Arkadip2007/Universal-RC-PC-Gamepad-Bridge/releases)** page (built automatically via GitHub Actions):
+[![Game Play with DIY controller | Home maid universal Transmitter and Receiver](docs/images/nfs_gameplay_demo.jpg)](https://youtu.be/wHDnRV4UjGA?si=zFA34A4zPVoEdpAl)
+
+> **Click the photo above to watch the full Need for Speed (NFS) gameplay demo on YouTube** using the Mode 2 Arduino Uno R3 Transmitter, USB-connected Arduino Nano Receiver, and `v2.0.0` PC Gamepad Bridge.
+
+---
+
+## Download Releases (No Python Setup Required)
+
+Choose your preferred version directly from **[Releases](https://github.com/Arkadip2007/Universal-RC-PC-Gamepad-Bridge/releases)** (built automatically via GitHub Actions):
 
 | Version | Edition | Status | Download Assets |
 | :--- | :--- | :--- | :--- |
 | **`v2.0.0`** *(Recommended)* | **GUI Configurator (`app_gui.py`)** | Production Release | Standalone `Universal-RC-Gamepad-Configurator-v2.0.0-win64.exe` & Portable `.zip` |
-| **`v2.0.0-uat.1`** | **GUI Configurator (UAT)** | Pre-release (UAT) | UAT `.exe` & `.zip` tested prior to `v2.0.0` |
 | **`v1.0.0`** | **Terminal CLI (`rc_gamepad.py`)** | Legacy Release | Lightweight console `Universal-RC-Gamepad-CLI-v1.0.0-win64.exe` & `.zip` |
 
 ---
@@ -30,7 +37,7 @@ Choose your preferred edition directly from the **[Releases](https://github.com/
 
 | Repository | Purpose | Tech Stack | Release Packages |
 | :--- | :--- | :--- | :--- |
-| **[Universal-RC-Transmitter-Receiver](https://github.com/Arkadip2007/Universal-RC-Transmitter-Receiver)** | 2.4 GHz wireless RC transmitter & receiver firmware, PWM/Aux outputs, LCD menu UI, RF sync, & telemetry | Arduino C++ (`ATmega328P`), `RF24`, `TM1637`, `Servo`, `EEPROM` | Pre-compiled `.hex` (Uno/Nano) + `.zip` sketches |
+| **[Universal-RC-Transmitter-Receiver](https://github.com/Arkadip2007/Universal-RC-Transmitter-Receiver)** | 2.4 GHz wireless RC transmitter & receiver firmware, PWM/Aux outputs, LED menu UI, RF sync, & telemetry | Arduino C++ (`ATmega328P`), `RF24`, `TM1637`, `Servo`, `EEPROM` | Pre-compiled `.hex` (Uno/Nano) + `.zip` sketches |
 | **[Universal-RC-PC-Gamepad-Bridge](https://github.com/Arkadip2007/Universal-RC-PC-Gamepad-Bridge)** *(This Repo)* | Windows bridge converting Receiver USB serial telemetry into customizable Keyboard & Mouse inputs for PC games | Python 3, **Tkinter (`ttk`)**, `PySerial`, `PyDirectInput`, Win32 `ctypes` | Standalone Windows `.exe` + Portable `.zip` |
 
 ### End-to-End Architecture
@@ -101,9 +108,8 @@ The PC bridge reads `115200` baud USB serial telemetry lines formatted as:
 
 | Firmware Version (Hardware Repo) | Receiver USB Serial Support | How to Enable Telemetry Stream |
 | :--- | :--- | :--- |
-| **`v7.0.0`** *(Recommended)* / **`v5.0.0`** | Yes (`20 ms` / ~50 Hz stream) | Muted on boot; press **D5 x 6 clicks** on Transmitter to toggle `rxSerialActive` ON |
-| **`v0.14.0`** (Legacy `receiver_5`) | Yes (always ON) | Streams automatically on boot |
-| **`v1.0.0` – `v4.0.0`** | No continuous `[RCV]` stream | Upgrade firmware to **`v7.0.0`** |
+| **`v7.0.0`** *(Recommended)* | Yes (`20 ms` / ~50 Hz stream) | Muted on boot; press **D5 x 6 clicks** on Transmitter to toggle `rxSerialActive` ON |
+| **`v1.0.0`** | No continuous `[RCV]` stream | Upgrade firmware to **`v7.0.0`** |
 
 ---
 
@@ -132,7 +138,9 @@ Universal-RC-PC-Gamepad-Bridge/
 │   └── workflows/
 │       ├── ci.yml                     # Syntax, JSON validation & unit tests on PRs
 │       └── release.yml                # PyInstaller Windows .exe/.zip build + auto UAT/Release notes
-├── docs/images/gui_v2_configurator.png
+├── docs/images/
+│   ├── nfs_gameplay_demo.jpg          # Clickable YouTube gameplay demo preview
+│   └── gui_v2_configurator.png        # GUI Configurator v2 screenshot
 ├── drivers/ViGEmBus_Setup.exe         # Optional virtual Xbox 360 bus driver (not required by current KBM bridge)
 ├── profiles/nfs_racing_wasd_default.json
 ├── tests/test_bridge.py
