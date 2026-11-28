@@ -65,6 +65,16 @@ Choose your preferred version directly from **[Releases](https://github.com/Arka
 
 ---
 
+## Compatible Controller & Receiver Hardware
+
+Designed to pair directly with **[Universal-RC-Transmitter-Receiver](https://github.com/Arkadip2007/Universal-RC-Transmitter-Receiver)** (or any microcontroller outputting the `[RCV]` USB serial format):
+
+| Mode 2 Transmitter (Arduino Uno R3 + nRF24L01+ PA+LNA) | USB Receiver (Arduino Nano + nRF24L01+ PA+LNA) |
+| :---: | :---: |
+| ![Transmitter Hardware](docs/images/transmitter_labeled.jpg) | ![Receiver Hardware](docs/images/receiver_hardware.jpg) |
+
+---
+
 ## Technology Stack & Framework
 
 Built in **Python 3** (tested on **Python 3.12**) using:
@@ -140,15 +150,17 @@ Universal-RC-PC-Gamepad-Bridge/
 │       └── release.yml                # PyInstaller Windows .exe/.zip build + auto UAT/Release notes
 ├── docs/images/
 │   ├── nfs_gameplay_demo.jpg          # Clickable YouTube gameplay demo preview
-│   └── gui_v2_configurator.png        # GUI Configurator v2 screenshot
+│   ├── gui_v2_configurator.png        # GUI Configurator v2 screenshot
+│   ├── transmitter_labeled.jpg        # Compatible Transmitter hardware photo
+│   └── receiver_hardware.jpg          # Compatible Receiver hardware photo
 ├── drivers/ViGEmBus_Setup.exe         # Optional virtual Xbox 360 bus driver (not required by current KBM bridge)
 ├── profiles/nfs_racing_wasd_default.json
 ├── tests/test_bridge.py
-├── CONTRIBUTING.md                    # PR -> development -> Release PR -> UAT Pre-release -> Release guide
+├── CONTRIBUTING.md                    # Protected main -> PR -> UAT Pre-release -> Release guide
 ├── app_gui.py                         # GUI Configurator application
 ├── profile_default.json               # Active saved mapping profile
 ├── requirements.txt
 └── run_app.bat                        # 1-click Admin launcher
 ```
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how feature Pull Requests on `development` automatically roll into UAT Pre-releases and Production Releases.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the protected `main` branch rules and how feature PRs on `development` automatically roll into UAT Pre-releases and Production Releases.

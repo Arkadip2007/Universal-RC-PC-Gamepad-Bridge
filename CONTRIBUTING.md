@@ -8,9 +8,11 @@ This repository uses a clean **GitFlow + Automated UAT Pre-release -> Production
 
 | Branch | Purpose |
 | :--- | :--- |
-| **`main`** | Production-ready stable code only (latest released version). |
+| **`main`** | **Protected production branch.** Direct pushes & force-pushes are blocked for everyone; updates must arrive via Pull Request with passing CI checks (`Syntax, Unit Tests & Profile Validation (Windows)`). |
 | **`development`** | Active integration branch where all feature/bugfix PRs are merged first. |
 | **`feat/*`, `fix/*`, `docs/*`** | Short-lived branches created from `development` for individual changes. |
+
+> **Optional Reviewer Rule:** Currently `required_approving_review_count` is `0` so a solo maintainer (1–2 person team) can merge PRs after CI passes. When collaborating with a team, raise `required_approving_review_count` to `1` in **Settings -> Rules -> Rulesets**.
 
 ---
 
