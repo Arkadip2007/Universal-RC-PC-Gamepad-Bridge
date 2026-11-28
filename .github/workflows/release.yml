@@ -1,0 +1,177 @@
+name: Release & Build Windows Package
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag (e.g. v2.1.0-uat.1 for UAT or v2.1.0 for Production)"
+        required: true
+        type: string
+      release_stage:
+        description: "Release Stage"
+        required: true
+        default: "uat-prerelease"
+        type: choice
+        options:
+          - uat-prerelease
+          - production-release
+      release_title:
+        description: "Optional custom release title (leave blank for automatic title)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  build-and-release:
+    name: Build Windows Executable & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release metadata
+        id: meta
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ inputs.version }}".Trim()
+            if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+            $isPre = if ("${{ inputs.release_stage }}" -eq "uat-prerelease") { "true" } else { "false" }
+            $customTitle = "${{ inputs.release_title }}".Trim()
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            $exists = git tag -l $tag
+            if (-not $exists) {
+              git tag -a $tag -m "Release $tag"
+              git push origin $tag
+            }
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $lower = $tag.ToLower()
+            $isPre = if ($lower -match "-(uat|rc|alpha|beta)") { "true" } else { "false" }
+            $customTitle = ""
+          }
+
+          if (-not $customTitle) {
+            if ($isPre -eq "true") {
+              $customTitle = "$tag (UAT Pre-release)"
+            } else {
+              $customTitle = "$tag"
+            }
+          }
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_prerelease=$isPre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "title=$customTitle" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Tag: $tag | Pre-release: $isPre | Title: $customTitle"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies and PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
+          pip install pyinstaller pytest
+
+      - name: Run unit tests before packaging
+        shell: pwsh
+        run: |
+          if (Test-Path tests) {
+            pytest -v tests
+          }
+
+      - name: Build Windows executable & portable ZIP package
+        id: pkg
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path release_assets | Out-Null
+          New-Item -ItemType Directory -Force -Path bundle_stage | Out-Null
+
+          if (Test-Path "app_gui.py") {
+            $exeBase = "Universal-RC-Gamepad-Configurator-$tag-win64"
+            pyinstaller --noconfirm --onefile --windowed `
+              --hidden-import=serial.tools.list_ports `
+              --collect-all=pydirectinput `
+              --name $exeBase app_gui.py
+          } elseif (Test-Path "rc_gamepad.py") {
+            $exeBase = "Universal-RC-Gamepad-CLI-$tag-win64"
+            pyinstaller --noconfirm --onefile --console `
+              --hidden-import=serial.tools.list_ports `
+              --collect-all=pydirectinput `
+              --name $exeBase rc_gamepad.py
+          } else {
+            throw "No entry script (app_gui.py or rc_gamepad.py) found at repository root."
+          }
+
+          $exePath = "dist\$exeBase.exe"
+          Copy-Item $exePath "release_assets\$exeBase.exe"
+          Copy-Item $exePath "bundle_stage\$exeBase.exe"
+
+          foreach ($item in @("app_gui.py", "rc_gamepad.py", "profile_default.json", "run_app.bat", "run_gamepad.bat", "requirements.txt", "README.md", "profiles", "drivers")) {
+            if (Test-Path $item) {
+              Copy-Item $item -Destination "bundle_stage\" -Recurse -Force
+            }
+          }
+
+          $zipPath = "release_assets\Universal-RC-PC-Gamepad-Bridge-$tag-win64.zip"
+          Compress-Archive -Path "bundle_stage\*" -DestinationPath $zipPath -Force
+          Write-Host "Built: $exePath and $zipPath"
+
+      - name: Generate categorized PR release notes
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CURRENT_TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+          REPO_KIND: pc-bridge
+          OUTPUT_FILE: release_notes.md
+        run: |
+          python .github/scripts/generate_release_notes.py
+          Get-Content release_notes.md
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $title = "${{ steps.meta.outputs.title }}"
+          $isPre = "${{ steps.meta.outputs.is_prerelease }}"
+          $assets = @(Get-ChildItem -Path release_assets -File | ForEach-Object { $_.FullName })
+
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            if ($isPre -eq "true") {
+              gh release edit $tag --title "$title" --notes-file release_notes.md --prerelease
+            } else {
+              gh release edit $tag --title "$title" --notes-file release_notes.md --prerelease=false
+            }
+            gh release upload $tag @assets --clobber
+          } else {
+            if ($isPre -eq "true") {
+              gh release create $tag @assets --title "$title" --notes-file release_notes.md --prerelease
+            } else {
+              gh release create $tag @assets --title "$title" --notes-file release_notes.md
+            }
+          }
