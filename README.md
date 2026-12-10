@@ -1,18 +1,32 @@
-# Version 4: Universal RC Gamepad Configurator (Graphical Windows App)
+# Version 5: RC Serial GamePad Studio (Betaflight-Style Multi-Lane Range Mapper)
 
-This is the latest graphical Windows desktop application (no terminal interaction required).
+This is Version 5 — a complete commercial-grade PySide6 Windows application combining the **Betaflight-style `1000–2000` overlapping range slider UI** (inspired by `FS-i6X GamePad Studio`) with our **Arduino NRF24 Receiver Serial COM Port** protocol (`[RCV] T:.. | Y:.. | P:.. | R:.. | CH5:.. | CH6:.. | CH7:..`).
 
-## Key Improvements over Version 3:
-- **Full Graphical Interface (`app_gui.py`):** Point-and-click Windows GUI with COM port dropdown, baud selector, Connect/Disconnect toggle, and live packet rate display.
-- **10 Configurable Sub-Channels:** Splits the 4 self-centering joystick axes into 8 directional sub-channels (`Throttle Up/Down`, `Yaw Left/Right`, `Pitch Up/Down`, `Roll Left/Right`) plus 2 auxiliary switches (`SW1`, `SW2`).
-- **One-Click `REGISTER` Feature:** Click `REGISTER` beside any channel and press any keyboard key or choose a mouse movement/click action.
-- **Live Telemetry & LED Indicators:** Real-time 1000-2000 us progress bars and green LED dots for active channels.
-- **Live Tuning Sliders & Saved Profile:** Adjust `Mouse Speed`, `Expo (Taper)`, and `Deadzone` live; automatically saved to `profile_default.json`.
+## Features:
+1. **7 Channels with Multi-Lane `1000–2000` Range Sliders:**
+   - `CH-1`: Throttle (`T`)
+   - `CH-2`: Yaw (`Y`)
+   - `CH-3`: Pitch (`P`)
+   - `CH-4`: Roll (`R`)
+   - `CH-5`: Aux SW1 (`CH5`)
+   - `CH-6`: Aux SW2 (`CH6`)
+   - `CH-7`: Dual Combo (`CH7` — active when SW1 & SW2 are both ON)
+   - Click **`+ ADD`** on any channel to bind multiple overlapping or side-by-side keys/mouse actions. Drag edges to resize, drag pill body to slide, double-click to rebind!
 
-## Files:
-- `app_gui.py`: Main Windows GUI application.
-- `profile_default.json`: Your saved channel mappings and tuning settings.
-- `Run_Version_4_GUI.bat`: 1-click Administrator launcher.
+2. **Interactive Register Dialog & Inspector Bar:**
+   - Bind any keyboard key/combo (`W`, `Shift+W`, `Space`, `Enter`, etc.), Mouse Movement (`Up/Down/Left/Right`), Mouse Clicks (`Left/Right/Middle`), or Mouse Scroll (`Up/Down`).
+   - Fine-tune each binding in the bottom Inspector bar: **`Hold`** vs **`Tap (Pulse)`**, **`Speed`**, **`Expo`** (smooth taper curve `1.0–3.5` for cheap potentiometers), **`Proportional`**, **`Min/Max`**, **`Color`**, and **`Enabled`**.
+
+3. **Monitor & Calibration Tab:**
+   - Live Mode-2 dual stick gimbals, aux switch badges, live Arduino Serial log console, and 1-click **Analog Calibration** (`min / center / max`, `Deadzone`, `Invert`).
+
+4. **Profile Manager & Global Hotkey:**
+   - Save separate game profiles under `profiles/*.json` (`Save` / `Ctrl+S` with unsaved-changes guard).
+   - Global **`F12`** hotkey to pause/resume output inside full-screen games.
+   - Minimizes cleanly to System Tray or exits completely (`X`).
+
+## How to Run:
+Double-click **`Run_Version_5.bat`** (automatically elevates to Administrator and launches cleanly with no CMD window).
 
 ## Credits & Attribution
 
