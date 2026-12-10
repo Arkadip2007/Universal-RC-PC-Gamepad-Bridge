@@ -1,15 +1,18 @@
-# Version 3: Game-Ready Keyboard & Analog Mouse Bridge (Terminal)
+# Version 4: Universal RC Gamepad Configurator (Graphical Windows App)
 
-This is the third version, upgraded specifically so controls work smoothly inside PC / DirectX games (not just Notepad).
+This is the latest graphical Windows desktop application (no terminal interaction required).
 
-## Key Improvements over Version 2:
-- **Continuous Key-Hold (`KeyHoldManager`):** Holds keys (`W/A/S/D`) down continuously while deflected so game characters walk/drive smoothly without stuttering, while still pulsing for text editors.
-- **Administrator Elevation:** Runs with Administrator rights so full-screen/DirectX games accept synthetic input.
-- **Tuned Mouse Speed:** Default max mouse speed reduced from `26.0` to `10.0` (`expo=2.5`) for smooth 50Hz receiver telemetry (`SERIAL_STREAM_INTERVAL_MS = 20`).
+## Key Improvements over Version 3:
+- **Full Graphical Interface (`app_gui.py`):** Point-and-click Windows GUI with COM port dropdown, baud selector, Connect/Disconnect toggle, and live packet rate display.
+- **10 Configurable Sub-Channels:** Splits the 4 self-centering joystick axes into 8 directional sub-channels (`Throttle Up/Down`, `Yaw Left/Right`, `Pitch Up/Down`, `Roll Left/Right`) plus 2 auxiliary switches (`SW1`, `SW2`).
+- **One-Click `REGISTER` Feature:** Click `REGISTER` beside any channel and press any keyboard key or choose a mouse movement/click action.
+- **Live Telemetry & LED Indicators:** Real-time 1000-2000 us progress bars and green LED dots for active channels.
+- **Live Tuning Sliders & Saved Profile:** Adjust `Mouse Speed`, `Expo (Taper)`, and `Deadzone` live; automatically saved to `profile_default.json`.
 
 ## Files:
-- `rc_gamepad.py`: Game-ready terminal bridge script.
-- `Run_Version_3.bat`: 1-click Administrator launcher (edit `MOUSE_SPEED` inside to tune speed).
+- `app_gui.py`: Main Windows GUI application.
+- `profile_default.json`: Your saved channel mappings and tuning settings.
+- `Run_Version_4_GUI.bat`: 1-click Administrator launcher.
 
 ## Credits & Attribution
 
