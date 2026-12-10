@@ -95,6 +95,7 @@ class AnimatedPillButton(QPushButton):
         self._variant = variant
         self._radius = radius
         self._shimmer_on_hover = shimmer_on_hover
+        self._swatch_color: str | None = None
         self._hover_t = 0.0
         self._press_t = 0.0
         self._shimmer_t = -0.35
@@ -121,6 +122,11 @@ class AnimatedPillButton(QPushButton):
     def set_variant(self, variant: str) -> None:
         if self._variant != variant:
             self._variant = variant
+            self.update()
+
+    def set_swatch_color(self, hex_color: str | None) -> None:
+        if self._swatch_color != hex_color:
+            self._swatch_color = hex_color
             self.update()
 
     def _on_hover_val(self, val) -> None:
@@ -219,12 +225,25 @@ class AnimatedPillButton(QPushButton):
             p.drawRoundedRect(rect, self._radius, self._radius)
             p.restore()
 
-        # Crisp text
+        # Crisp text (and optional circular color swatch on left)
         txt_col = QColor(theme["text"] if enabled else "#3B4963")
         p.setPen(txt_col)
         font = self.font()
         if font.weight() < QFont.Weight.DemiBold:
             font.setWeight(QFont.Weight.DemiBold)
         p.setFont(font)
-        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
+        if self._swatch_color:
+            sw = QColor(self._swatch_color) if QColor.isValidColorName(self._swatch_color) else QColor("#38BDF8")
+            if not enabled:
+                sw.setAlpha(70)
+            cx = rect.left() + 13.0
+            cy = rect.center().y()
+            p.setBrush(sw)
+            p.setPen(QPen(QColor("#FFFFFF" if enabled else "#3B4963"), 1.3))
+            p.drawEllipse(QPointF(cx, cy), 5.5, 5.5)
+            p.setPen(txt_col)
+            txt_rect = rect.adjusted(22.0, 0.0, -4.0, 0.0)
+            p.drawText(txt_rect, Qt.AlignmentFlag.AlignCenter, self.text())
+        else:
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.text())
         p.end()

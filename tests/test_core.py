@@ -1,4 +1,4 @@
-"""Automated unit tests for RC Bridge Studio v7 (including Curve Graph & No-Deadzone Cal)."""
+"""Automated unit tests for RC Bridge Studio v7.1 (Tap Delay/Count, Color Picker, Curve Graph)."""
 
 from __future__ import annotations
 
@@ -96,6 +96,13 @@ class TestVersion7Core(unittest.TestCase):
         self.assertAlmostEqual(evaluate_curve(custom, 0.25, smooth=False), 0.15, places=3)
         self.assertAlmostEqual(evaluate_curve(custom, 0.75, smooth=False), 0.60, places=3)
 
+        # 15-point dense curve evaluates smoothly & within bounds
+        pts_15 = [[i / 14.0, (i / 14.0) ** 1.5] for i in range(15)]
+        for x in (0.0, 0.12, 0.5, 0.87, 1.0):
+            val = evaluate_curve(pts_15, x, smooth=True)
+            self.assertGreaterEqual(val, 0.0)
+            self.assertLessEqual(val, 1.0)
+
     def test_mouse_intensity_follows_custom_curve(self) -> None:
         b = RangeBinding(
             "Mouse Move Right",
@@ -131,7 +138,7 @@ class TestVersion7Core(unittest.TestCase):
             channels={
                 1: ChannelConfig(1, True, [RangeBinding("W", 1580, 2000, "hold")]),
                 3: ChannelConfig(3, True, [RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=10, mouse_proportional=False)]),
-                7: ChannelConfig(7, True, [RangeBinding("Space", 1800, 2000, "tap", tap_ms=50)]),
+                7: ChannelConfig(7, True, [RangeBinding("Space", 1800, 2000, "tap", tap_delay_ms=1000, tap_count=1, tap_ms=50)]),
             },
         ).ensure_all_channels()
         settings = AppSettings(active_profile="Test", profiles={"Test": prof}).ensure_defaults()
@@ -157,6 +164,101 @@ class TestVersion7Core(unittest.TestCase):
         engine.process_frame(ch, settings, True, False)
         self.assertIn((("W",), False), events)
 
+    def test_tap_continuous_loop_default_1000ms(self) -> None:
+        events: list[tuple[tuple[str, ...], bool]] = []
+        clk = FakeClock()
+
+        def fake_send(tokens, press):
+            events.append((tuple(tokens), press))
+
+        tap_b = RangeBinding("W", 1580, 2000, "tap")
+        self.assertEqual(tap_b.tap_delay_ms, 1000)
+        self.assertEqual(tap_b.tap_count, 0)
+
+        prof = Profile(
+            name="TapLoop",
+            channels={1: ChannelConfig(1, True, [tap_b])},
+        ).ensure_all_channels()
+        settings = AppSettings(active_profile="TapLoop", profiles={"TapLoop": prof}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
+
+        ch = {1: 1500}
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [])
+
+        # Enter range at t=0.05 -> immediate tap #1
+        clk.advance(0.05)
+        ch[1] = 1900
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("W",), True)])
+
+        # Pulse releases cleanly at +0.05s
+        events.clear()
+        clk.advance(0.05)
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("W",), False)])
+
+        # Before 1000ms elapsed -> nothing fires
+        events.clear()
+        clk.advance(0.85)
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [])
+
+        # At 1000ms interval (+0.10s total +1.00s) -> tap #2 fires automatically!
+        clk.advance(0.10)
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("W",), True)])
+
+        # Leave range -> release cleanly and stop further taps
+        events.clear()
+        clk.advance(0.05)
+        ch[1] = 1500
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("W",), False)])
+
+    def test_tap_fixed_count_n_times_and_large_count(self) -> None:
+        events: list[tuple[tuple[str, ...], bool]] = []
+        clk = FakeClock()
+
+        def fake_send(tokens, press):
+            events.append((tuple(tokens), press))
+
+        b_triple = RangeBinding("F", 1800, 2000, "tap", tap_delay_ms=200, tap_count=3)
+        b_big = RangeBinding("G", 1800, 2000, "tap", tap_delay_ms=20, tap_count=2000).normalized()
+        self.assertEqual(b_big.tap_count, 2000)
+
+        prof = Profile(
+            name="TapCount",
+            channels={5: ChannelConfig(5, True, [b_triple])},
+        ).ensure_all_channels()
+        settings = AppSettings(active_profile="TapCount", profiles={"TapCount": prof}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
+
+        ch = {5: 1000}
+        engine.process_frame(ch, settings, True, True)
+
+        # Enter switch ON at t=0.05 -> expect exact 3 presses spaced by 200ms
+        ch[5] = 2000
+        for _ in range(12):
+            clk.advance(0.05)
+            engine.process_frame(ch, settings, True, True)
+
+        presses = [e for e in events if e[1] is True]
+        releases = [e for e in events if e[1] is False]
+        self.assertEqual(len(presses), 3)
+        self.assertEqual(len(releases), 3)
+
+        # Exit range and re-enter -> triggers another 3 taps
+        events.clear()
+        ch[5] = 1000
+        clk.advance(0.05)
+        engine.process_frame(ch, settings, True, True)
+        ch[5] = 2000
+        for _ in range(12):
+            clk.advance(0.05)
+            engine.process_frame(ch, settings, True, True)
+        self.assertEqual(len([e for e in events if e[1] is True]), 3)
+
     def test_profile_and_curve_persistence_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -164,10 +266,16 @@ class TestVersion7Core(unittest.TestCase):
             s.serial_port = "COM5"
             custom_curve = [[0.0, 0.0], [0.4, 0.15], [0.8, 0.9], [1.0, 1.0]]
             s.profiles["Default"].channels[3].bindings[0].mouse_curve = custom_curve
+            s.profiles["Default"].channels[1].bindings[0].color = "#FF4D8D"
+            s.profiles["Default"].channels[1].bindings[0].tap_delay_ms = 2500
+            s.profiles["Default"].channels[1].bindings[0].tap_count = 3
             save_settings(s, root)
             reloaded = load_settings(root)
             self.assertEqual(reloaded.serial_port, "COM5")
             self.assertEqual(reloaded.profiles["Default"].channels[3].bindings[0].mouse_curve, custom_curve)
+            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].color, "#FF4D8D")
+            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].tap_delay_ms, 2500)
+            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].tap_count, 3)
 
 
 if __name__ == "__main__":

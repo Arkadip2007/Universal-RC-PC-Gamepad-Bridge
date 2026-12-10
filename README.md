@@ -1,20 +1,21 @@
-# Version 7: RC Bridge Studio (Ocean Blue Animated UI + Interactive Mouse Curve Graph + `.exe`)
+# Version 7.1: RC Bridge Studio (`RC_Bridge_Studio_v7.1.exe`)
 
-This is Version 7 — a standalone Windows executable (**`RC_Bridge_Studio_v7.exe`**) crafted in a **Deep Midnight Blue & Glowing Sky-Blue** theme with web-style animated buttons, deadzone-free gimbal calibration, and an interactive **Mouse Speed Curve Graph Editor** popup.
+Updated refinement of Version 7 based on UX testing:
 
-## Key Features in Version 7:
-1. **Midnight-Blue, Sky-Blue & Ice-Cyan Animated UI:**
-   - Custom **`AnimatedPillButton`** with smooth `QVariantAnimation` hover glow, gradient transition, press micro-motion, and diagonal shimmer sweep across buttons.
-   - Left Sidebar Navigation + Docked Arduino Serial Link card.
-2. **Interactive Mouse Speed Curve Graph Popup (`MouseCurveDialog`):**
-   - Select any `Mouse Move` binding and click **`∿ Curve Graph`** (or right-click the pill -> `Edit Speed Curve Graph...`).
-   - Drag control points directly on the 2D graph to shape exactly how speed scales across stick travel (`0%..100%`), double-click to add extra points, right-click to remove points, toggle **Smooth Spline (PCHIP)** vs **Linear Segments**, or pick presets (`Linear`, `Precision (Soft)`, `Aggressive`, `S-Curve`, `Step Boost`).
-   - Includes a **live stick tracer dot** showing real-time speed on the curve as you move your joystick!
-3. **Polished Dual Mode-2 Gimbals & Deadzone-Free Calibration:**
-   - Dual concentric oscilloscope-style gimbals with fading motion trails and live `%` deflection.
-   - Calibration maps raw joystick bounds cleanly to `1000..1500..2000` with **zero hidden deadzone** — your `1000–2000` range slider gaps control deadzones visually.
-4. **Standalone `.exe` (`RC_Bridge_Studio_v7.exe`):**
-   - Double-click **`RC_Bridge_Studio_v7.exe`** directly (`--onefile --windowed --uac-admin`, custom icon, zero CMD window).
+## What Changed in v7.1:
+1. **Cleaner Bottom Editing Bar (No `Dup` Button):**
+   - Removed the redundant **`Dup`** button from the bottom pill editor bar while keeping channel `Delete` and editor `Del`.
+2. **Smart Conditional Tap Settings (`Delay 1000 ms` + `∞ Loop` / `N-Times Tap`):**
+   - When a binding is set to **`Hold`** (or no pill is selected), tap timing widgets stay **completely hidden** so there is zero dead/illogical UI.
+   - Switching to **`Tap`** immediately opens two dedicated controls:
+     - **`Delay (ms)`** (`15..600000 ms`, **default `1000 ms` / 1 sec**): controls exact interval between taps.
+     - **`Tap Count`** (`∞ Loop` or `1..9999` taps): choose continuous repeating taps while held in range (`∞ Loop`, default) OR a fixed tap count per entry (`1x`, `3x`, `1000x`, `2000x`, etc.).
+3. **Unlimited Custom Color Picker Popup (`ColorPickerDialog`):**
+   - Replaced the fixed 6-color dots with a live color-swatch **`Color`** button that opens an interactive **MS-Paint-style Ocean Blue Color Studio Popup** featuring a 2D Saturation/Brightness spectrum, vertical Rainbow Hue slider, RGB & Hex inputs, quick swatches grid, and live pill preview.
+4. **Interactive Curve Point Controls (`+ Add Point` & `Delete Point`):**
+   - `MouseCurveDialog` now includes explicit **`+ Add Point`** and **`Delete Point`** buttons (plus point counter up to 15 points and selected-point readout), alongside double-click to add, right-click to remove, or pressing the **`Delete`** key.
+5. **Crisp High-Contrast SpinBox Arrows:**
+   - Applied Ocean-Blue Fusion `QPalette` and crisp Sky-Blue chevrons so spinbox up/down arrows render brightly everywhere.
 
 ## Credits & Attribution
 
