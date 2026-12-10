@@ -1,4 +1,4 @@
-"""Entry point for RC Serial GamePad Studio (v5) with Admin-safe single-instance lock.
+"""Entry point for RC Bridge Pro v6 with Admin-safe Windows single-instance lock.
 
 Author: ARKADIP | Co-developed with Antigravity
 """
@@ -16,8 +16,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from app import __app_name__
 from app.main_window import MainWindow
 
-SINGLE_INSTANCE_KEY = "RC_Serial_GamePad_Studio_SingleInstance_v5"
-MUTEX_NAME = "Local\\RC_Serial_GamePad_Studio_Mutex_v5"
+SINGLE_INSTANCE_KEY = "RC_Bridge_Pro_SingleInstance_v6"
+MUTEX_NAME = "Local\\RC_Bridge_Pro_Mutex_v6"
 ERROR_ACCESS_DENIED = 5
 ERROR_ALREADY_EXISTS = 183
 
@@ -44,7 +44,7 @@ def _release_mutex(handle: int | None) -> None:
 
 
 def main() -> int:
-    """Launch the GUI desktop application cleanly without duplicate background instances."""
+    """Launch RC Bridge Pro v6 cleanly without duplicate background instances."""
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )

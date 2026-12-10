@@ -1,0 +1,49 @@
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+# Generate custom Copper-Obsidian + Violet icon
+.\.venv\Scripts\python.exe -c "
+import os; os.environ['QT_QPA_PLATFORM']='offscreen'
+from pathlib import Path
+from PySide6.QtWidgets import QApplication
+from app.app_icon import ensure_ico_file
+app = QApplication([])
+ensure_ico_file(Path('assets/rc_bridge_v6.ico'))
+print('Generated assets/rc_bridge_v6.ico')
+"
+
+# Build standalone single-file Windows EXE with UAC Admin manifest and zero CMD window
+.\.venv\Scripts\pyinstaller.exe `
+    --noconfirm `
+    --clean `
+    --onefile `
+    --windowed `
+    --uac-admin `
+    --name "RC_Bridge_Pro_v6" `
+    --icon "assets/rc_bridge_v6.ico" `
+    --distpath "." `
+    --exclude-module PySide6.QtWebEngineCore `
+    --exclude-module PySide6.QtWebEngineWidgets `
+    --exclude-module PySide6.QtWebChannel `
+    --exclude-module PySide6.QtPdf `
+    --exclude-module PySide6.QtPdfWidgets `
+    --exclude-module PySide6.Qt3DCore `
+    --exclude-module PySide6.Qt3DRender `
+    --exclude-module PySide6.QtQuick `
+    --exclude-module PySide6.QtQml `
+    --exclude-module PySide6.QtMultimedia `
+    --exclude-module PySide6.QtSql `
+    --exclude-module PySide6.QtOpenGL `
+    --exclude-module PySide6.QtSvg `
+    main.py
+
+if (Test-Path ".\dist") {
+    Remove-Item ".\dist" -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path ".\build") {
+    Remove-Item ".\build" -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path ".\RC_Bridge_Pro_v6.spec") {
+    Remove-Item ".\RC_Bridge_Pro_v6.spec" -Force -ErrorAction SilentlyContinue
+}
+Write-Host "Build Complete: RC_Bridge_Pro_v6.exe"

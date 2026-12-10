@@ -1,4 +1,4 @@
-"""Data models, 7-channel Arduino Receiver definitions, and per-profile JSON persistence."""
+"""Data models, 7-channel Arduino Receiver definitions, presets, and JSON persistence."""
 
 from __future__ import annotations
 
@@ -17,15 +17,16 @@ RC_MAX = 2000
 TriggerMode = Literal["hold", "tap"]
 ChannelKind = Literal["stick_center", "analog_full", "switch_2pos"]
 
+# Copper / Sunset / Violet / Teal palette distinct from green-navy themes
 PALETTE_COLORS = [
-    "#00D2A0",  # Emerald
-    "#3B82F6",  # Electric Blue
-    "#F59E0B",  # Amber
-    "#EC4899",  # Pink
-    "#8B5CF6",  # Violet
-    "#06B6D4",  # Cyan
-    "#EF4444",  # Coral Red
-    "#84CC16",  # Lime
+    "#FF6B2C",  # Copper Orange
+    "#8B5CF6",  # Electric Violet
+    "#06B6D4",  # Cyber Cyan
+    "#F59E0B",  # Warm Amber
+    "#EC4899",  # Magenta Rose
+    "#22C55E",  # Neon Lime
+    "#38BDF8",  # Ice Blue
+    "#EF4444",  # Crimson Red
 ]
 
 
@@ -48,7 +49,7 @@ CHANNEL_SPECS: tuple[ChannelMeta, ...] = (
     ChannelMeta(4, "CH-4", "Roll (Right X)", "Right Stick Left / Right (R)", "stick_center", "r"),
     ChannelMeta(5, "CH-5", "Aux SW1 (D2)", "Auxiliary Switch 1 (CH5)", "switch_2pos", "ch5"),
     ChannelMeta(6, "CH-6", "Aux SW2 (D4)", "Auxiliary Switch 2 (CH6)", "switch_2pos", "ch6"),
-    ChannelMeta(7, "CH-7", "Dual SW1+SW2 (D7)", "Active when SW1 & SW2 ON (CH7)", "switch_2pos", "ch7"),
+    ChannelMeta(7, "CH-7", "Dual SW1+SW2 (D7)", "Both Switches Active (CH7)", "switch_2pos", "ch7"),
 )
 
 
@@ -64,7 +65,7 @@ class RangeBinding:
     mouse_speed: int = 12
     mouse_proportional: bool = True
     mouse_expo: float = 2.2
-    color: str = "#00D2A0"
+    color: str = "#FF6B2C"
     enabled: bool = True
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
@@ -106,7 +107,7 @@ class RangeBinding:
             mouse_speed=int(data.get("mouse_speed", 12)),
             mouse_proportional=bool(data.get("mouse_proportional", True)),
             mouse_expo=float(data.get("mouse_expo", 2.2)),
-            color=str(data.get("color") or "#00D2A0"),
+            color=str(data.get("color") or "#FF6B2C"),
             enabled=bool(data.get("enabled", True)),
         ).normalized()
 
@@ -232,17 +233,17 @@ class Profile:
         ).ensure_all_channels()
 
 
-def build_default_profile() -> Profile:
-    """Create a starter 7-channel WASD + Mouse + Switch profile."""
+def build_default_profile(name: str = "Default") -> Profile:
+    """Create a starter 7-channel WASD + Smooth Mouse + Switch profile."""
     return Profile(
-        name="Default",
+        name=name,
         description="Starter 7-channel profile (Left Stick WASD, Right Stick Smooth Mouse, SW1/SW2 Clicks)",
         channels={
             1: ChannelConfig(
                 1,
                 True,
                 [
-                    RangeBinding("W", 1580, 2000, "hold", color="#00D2A0"),
+                    RangeBinding("W", 1580, 2000, "hold", color="#FF6B2C"),
                     RangeBinding("S", 1000, 1420, "hold", color="#F59E0B"),
                 ],
             ),
@@ -250,7 +251,7 @@ def build_default_profile() -> Profile:
                 2,
                 True,
                 [
-                    RangeBinding("D", 1580, 2000, "hold", color="#00D2A0"),
+                    RangeBinding("D", 1580, 2000, "hold", color="#FF6B2C"),
                     RangeBinding("A", 1000, 1420, "hold", color="#F59E0B"),
                 ],
             ),
@@ -258,7 +259,7 @@ def build_default_profile() -> Profile:
                 3,
                 True,
                 [
-                    RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#3B82F6"),
+                    RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#8B5CF6"),
                     RangeBinding("Mouse Move Down", 1000, 1440, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#EC4899"),
                 ],
             ),
@@ -266,7 +267,7 @@ def build_default_profile() -> Profile:
                 4,
                 True,
                 [
-                    RangeBinding("Mouse Move Right", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#3B82F6"),
+                    RangeBinding("Mouse Move Right", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#8B5CF6"),
                     RangeBinding("Mouse Move Left", 1000, 1440, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#EC4899"),
                 ],
             ),
@@ -281,16 +282,54 @@ def build_default_profile() -> Profile:
                 6,
                 True,
                 [
-                    RangeBinding("Mouse Right Click", 1800, 2000, "hold", color="#8B5CF6"),
+                    RangeBinding("Mouse Right Click", 1800, 2000, "hold", color="#22C55E"),
                 ],
             ),
             7: ChannelConfig(
                 7,
                 True,
                 [
-                    RangeBinding("Space", 1800, 2000, "tap", tap_ms=45, color="#84CC16"),
+                    RangeBinding("Space", 1800, 2000, "tap", tap_ms=45, color="#38BDF8"),
                 ],
             ),
+        },
+    ).ensure_all_channels()
+
+
+def build_racing_preset(name: str = "Racing (Arrows)") -> Profile:
+    """Create a starter racing preset (Throttle Up/Down, Steer Left/Right, Nitro, Handbrake)."""
+    return Profile(
+        name=name,
+        description="Racing preset: Left Y Accelerate/Brake, Right X Steer, SW1 Nitro, SW2 Handbrake",
+        channels={
+            1: ChannelConfig(
+                1,
+                True,
+                [
+                    RangeBinding("Up", 1575, 2000, "hold", color="#FF6B2C"),
+                    RangeBinding("Down", 1000, 1425, "hold", color="#EF4444"),
+                ],
+            ),
+            2: ChannelConfig(2, True, []),
+            3: ChannelConfig(
+                3,
+                True,
+                [
+                    RangeBinding("Q", 1680, 2000, "hold", color="#8B5CF6"),
+                    RangeBinding("X", 1000, 1320, "hold", color="#EC4899"),
+                ],
+            ),
+            4: ChannelConfig(
+                4,
+                True,
+                [
+                    RangeBinding("Right", 1575, 2000, "hold", color="#06B6D4"),
+                    RangeBinding("Left", 1000, 1425, "hold", color="#F59E0B"),
+                ],
+            ),
+            5: ChannelConfig(5, True, [RangeBinding("Shift", 1800, 2000, "hold", color="#22C55E")]),
+            6: ChannelConfig(6, True, [RangeBinding("Space", 1800, 2000, "hold", color="#38BDF8")]),
+            7: ChannelConfig(7, True, [RangeBinding("Enter", 1800, 2000, "tap", tap_ms=45, color="#FF6B2C")]),
         },
     ).ensure_all_channels()
 
@@ -311,7 +350,7 @@ class AppSettings:
     profiles: dict[str, Profile] = field(default_factory=dict)
 
     def ensure_defaults(self) -> AppSettings:
-        """Ensure calibrations for CH-1..CH-4 and at least one profile exist."""
+        """Ensure calibrations for CH-1..CH-4 and starter profiles exist."""
         for spec in CHANNEL_SPECS[:4]:
             if spec.channel_id not in self.calibrations:
                 self.calibrations[spec.channel_id] = ChannelCalibration(deadzone=30)

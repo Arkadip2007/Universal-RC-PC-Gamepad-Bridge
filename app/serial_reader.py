@@ -159,7 +159,7 @@ class SerialReceiverReader:
         self._in_failsafe: bool = False
         self._telemetry_muted: bool = False
         self._last_error: str = ""
-        self._log_lines: deque[str] = deque(maxlen=80)
+        self._log_lines: deque[str] = deque(maxlen=120)
 
     def connect(self, port: str, baud: int = 115200) -> tuple[bool, str]:
         """Open serial port and start background reader thread."""

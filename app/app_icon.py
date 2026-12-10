@@ -1,14 +1,14 @@
-"""Programmatic icon builder for window and system tray."""
+"""Programmatic copper-obsidian & violet icon builder for window, tray, and .exe."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 
 
 def render_app_pixmap(size: int = 256) -> QPixmap:
-    """Render a crisp dark-cyan RC-transmitter-meets-gamepad emblem."""
+    """Render an original Carbon-Obsidian + Copper-Orange + Electric-Violet RC Bridge emblem."""
     pix = QPixmap(size, size)
     pix.fill(Qt.GlobalColor.transparent)
 
@@ -19,33 +19,47 @@ def render_app_pixmap(size: int = 256) -> QPixmap:
     margin = s * 0.06
     rect = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
 
+    # Carbon-Obsidian base badge with warm copper gradient border
     grad = QLinearGradient(0, 0, s, s)
-    grad.setColorAt(0.0, QColor("#111827"))
-    grad.setColorAt(1.0, QColor("#0B1324"))
+    grad.setColorAt(0.0, QColor("#181A22"))
+    grad.setColorAt(1.0, QColor("#0B0C10"))
     p.setBrush(grad)
-    p.setPen(QPen(QColor("#00D2A0"), s * 0.035))
-    p.drawRoundedRect(rect, s * 0.22, s * 0.22)
+    p.setPen(QPen(QColor("#FF6B2C"), s * 0.04))
+    p.drawRoundedRect(rect, s * 0.24, s * 0.24)
 
-    p.setPen(QPen(QColor("#38BDF8"), s * 0.045, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawLine(QPointF(s * 0.5, s * 0.16), QPointF(s * 0.5, s * 0.30))
+    # Outer signal arc (2.4GHz telemetry waves) in Electric Violet
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor("#8B5CF6"), s * 0.032, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawArc(QRectF(s * 0.30, s * 0.14, s * 0.40, s * 0.24), 35 * 16, 110 * 16)
+    p.setPen(QPen(QColor("#FF8F40"), s * 0.03, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawArc(QRectF(s * 0.38, s * 0.20, s * 0.24, s * 0.15), 35 * 16, 110 * 16)
 
-    body = QRectF(s * 0.18, s * 0.30, s * 0.64, s * 0.46)
-    p.setBrush(QColor("#1E293B"))
-    p.setPen(QPen(QColor("#334155"), s * 0.025))
-    p.drawRoundedRect(body, s * 0.12, s * 0.12)
+    # Hexagonal / chamfered controller core
+    body = QRectF(s * 0.18, s * 0.36, s * 0.64, s * 0.44)
+    p.setBrush(QColor("#1F222E"))
+    p.setPen(QPen(QColor("#2E3346"), s * 0.025))
+    p.drawRoundedRect(body, s * 0.16, s * 0.16)
 
-    for cx in (s * 0.34, s * 0.66):
-        cy = s * 0.53
-        r_outer = s * 0.11
-        p.setBrush(QColor("#0F172A"))
-        p.setPen(QPen(QColor("#00D2A0"), s * 0.024))
-        p.drawEllipse(QPointF(cx, cy), r_outer, r_outer)
-        p.setBrush(QColor("#00D2A0"))
+    # Left stick (Copper Orange) & Right stick (Electric Violet)
+    for cx, col in ((s * 0.34, "#FF6B2C"), (s * 0.66, "#8B5CF6")):
+        cy = s * 0.58
+        p.setBrush(QColor("#101218"))
+        p.setPen(QPen(QColor(col), s * 0.026))
+        p.drawEllipse(QPointF(cx, cy), s * 0.105, s * 0.105)
+        p.setBrush(QColor(col))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(QPointF(cx, cy), s * 0.042, s * 0.042)
+        p.drawEllipse(QPointF(cx, cy), s * 0.045, s * 0.045)
 
-    p.setBrush(QColor("#38BDF8"))
-    p.drawRoundedRect(QRectF(s * 0.46, s * 0.44, s * 0.08, s * 0.18), s * 0.02, s * 0.02)
+    # Center "6" chevron bridge accent
+    p.setBrush(QColor("#FF8F40"))
+    p.setPen(Qt.PenStyle.NoPen)
+    diamond = QPolygonF([
+        QPointF(s * 0.50, s * 0.46),
+        QPointF(s * 0.55, s * 0.58),
+        QPointF(s * 0.50, s * 0.70),
+        QPointF(s * 0.45, s * 0.58),
+    ])
+    p.drawPolygon(diamond)
 
     p.end()
     return pix
@@ -60,7 +74,7 @@ def build_app_icon() -> QIcon:
 
 
 def ensure_ico_file(path: Path) -> Path:
-    """Save multi-size .ico file."""
+    """Save multi-size .ico file for PyInstaller executable icon."""
     path.parent.mkdir(parents=True, exist_ok=True)
     pix = render_app_pixmap(256)
     pix.save(str(path), "ICO")
