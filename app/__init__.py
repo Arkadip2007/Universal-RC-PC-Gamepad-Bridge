@@ -1,6 +1,6 @@
-"""RC Serial GamePad Studio package metadata."""
+"""RC Bridge Pro Studio package metadata."""
 
-__app_name__ = "RC Serial GamePad Studio"
-__version__ = "5.0.0"
+__app_name__ = "RC Bridge Pro"
+__version__ = "6.0.0"
 __author__ = "ARKADIP"
 __credits__ = ["ARKADIP", "Antigravity"]

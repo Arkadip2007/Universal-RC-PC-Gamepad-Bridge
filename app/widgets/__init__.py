@@ -1,1 +1,1 @@
-"""Custom Qt widgets for RC Serial GamePad Studio."""
+"""Custom Qt widgets for RC Bridge Pro v6."""
