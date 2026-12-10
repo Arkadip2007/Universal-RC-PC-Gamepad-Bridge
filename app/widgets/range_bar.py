@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
+    QPushButton,
     QSizePolicy,
     QToolTip,
     QVBoxLayout,
@@ -59,6 +60,7 @@ class ChannelRangeCanvas(QWidget):
     bindingDeleteRequested = Signal(int, str)
     bindingDuplicateRequested = Signal(int, str)
     bindingCurveRequested = Signal(int, str)
+    emptyClicked = Signal(int)
 
     LEFT_PAD = 18.0
     RIGHT_PAD = 18.0
@@ -77,6 +79,7 @@ class ChannelRangeCanvas(QWidget):
         self._live_value: int = RC_CENTER
         self._selected_id: str | None = None
         self._active_ids: set[str] = set()
+        self._suppressed: bool = False
         self._placed: list[_PlacedPill] = []
         self._num_lanes: int = 1
 
@@ -95,32 +98,47 @@ class ChannelRangeCanvas(QWidget):
             return frozenset()
         return frozenset(b.id for b in self._config.bindings if b.id in active_ids)
 
+    def set_meta(self, spec: ChannelMeta) -> None:
+        self.spec = spec
+        self.update()
+
     def set_data(
         self,
         config: ChannelConfig,
         live_value: int,
         selected_id: str | None,
         active_ids: set[str],
+        suppressed: bool = False,
     ) -> None:
+        self.spec = config.to_meta()
         self._config = config
         self._live_value = live_value
         self._selected_id = selected_id
         self._active_ids = self._channel_active_set(active_ids)
+        self._suppressed = suppressed
         self._recompute_layout()
         self.update()
 
-    def set_live_state(self, live_value: int, active_ids: set[str], selected_id: str | None) -> None:
+    def set_live_state(
+        self,
+        live_value: int,
+        active_ids: set[str],
+        selected_id: str | None,
+        suppressed: bool = False,
+    ) -> None:
         local_active = self._channel_active_set(active_ids)
         changed = (
             self._live_value != live_value
             or self._active_ids != local_active
             or self._selected_id != selected_id
+            or self._suppressed != suppressed
         )
         if not changed:
             return
         self._live_value = live_value
         self._active_ids = local_active
         self._selected_id = selected_id
+        self._suppressed = suppressed
         self.update()
 
     def _track_left(self) -> float:
@@ -201,6 +219,9 @@ class ChannelRangeCanvas(QWidget):
                 self.update()
                 event.accept()
                 return
+            self.emptyClicked.emit(self.spec.channel_id)
+            event.accept()
+            return
         elif event.button() == Qt.MouseButton.RightButton:
             pill, _ = self._hit_test(event.position())
             if pill is not None:
@@ -354,7 +375,7 @@ class ChannelRangeCanvas(QWidget):
         p.setBrush(QColor("#050914"))
         p.drawRoundedRect(groove, 6.0, 6.0)
 
-        if self.spec.kind == "switch_2pos":
+        if self.spec.kind in ("switch_2pos", "mixup"):
             p.setBrush(QColor("#1E3A5F"))
             p.setPen(Qt.PenStyle.NoPen)
             for dv in (1000, 2000):
@@ -482,35 +503,25 @@ class ChannelRangeCanvas(QWidget):
 
 
 class ChannelCard(QFrame):
-    """Deep-Blue channel row with animated buttons and glowing Sky-Blue accent stripe."""
+    """Flexible Ocean-Blue channel row with reorder controls, selection state, and Mix-Up badge."""
 
     addRequested = Signal(int)
     removeRequested = Signal(int)
     enabledToggled = Signal(int, bool)
+    channelSelected = Signal(int)
+    moveRequested = Signal(int, int)
+    deleteChannelRequested = Signal(int)
 
-    def __init__(self, spec: ChannelMeta, parent: QWidget | None = None) -> None:
+    def __init__(self, config: ChannelConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.spec = spec
+        self.config = config
+        self.spec = config.to_meta()
         self._collapsed = False
-
-        if spec.channel_id in (1, 2):
-            accent_hex = "#38BDF8"  # Sky Blue
-        elif spec.channel_id in (3, 4):
-            accent_hex = "#22D3EE"  # Ice Cyan
-        else:
-            accent_hex = "#60A5FA"  # Cobalt Azure
+        self._channel_selected = False
+        self._suppressed = False
 
         self.setObjectName("ChannelCard")
-        self.setStyleSheet(
-            f"""
-            QFrame#ChannelCard {{
-                background-color: #0E182E;
-                border: 1px solid #1B2D4F;
-                border-left: 4px solid {accent_hex};
-                border-radius: 12px;
-            }}
-            """
-        )
+        self._apply_card_style()
 
         root = QHBoxLayout(self)
         root.setContentsMargins(12, 9, 12, 9)
@@ -518,27 +529,30 @@ class ChannelCard(QFrame):
 
         left_col = QVBoxLayout()
         left_col.setSpacing(4)
-        left_widget = QWidget()
-        left_widget.setFixedWidth(190)
-        left_widget.setStyleSheet("background: transparent;")
-        left_widget.setLayout(left_col)
+        self.left_widget = QWidget()
+        self.left_widget.setFixedWidth(206)
+        self.left_widget.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.left_widget.setStyleSheet("background: transparent;")
+        self.left_widget.setToolTip("Click channel info to open Channel Settings / Mix-Up Editor")
+        self.left_widget.setLayout(left_col)
 
         top_meta = QHBoxLayout()
-        top_meta.setSpacing(6)
-        self.code_lbl = QLabel(spec.code)
+        top_meta.setSpacing(5)
+        accent_hex = self._accent_hex()
+        self.code_lbl = QLabel(self.spec.code)
         self.code_lbl.setStyleSheet(
             f"""
             background-color: #112244;
             color: {accent_hex};
             font-weight: 800;
             font-size: 11px;
-            padding: 2px 8px;
+            padding: 2px 7px;
             border-radius: 6px;
             """
         )
-        self.val_lbl = QLabel("1500" if spec.kind == "stick_center" else "1000")
+        self.val_lbl = QLabel("1500" if self.spec.kind == "stick_center" else "1000")
         self.val_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.val_lbl.setFixedWidth(50)
+        self.val_lbl.setFixedWidth(48)
         self.val_lbl.setStyleSheet(
             """
             background-color: #050914;
@@ -551,41 +565,71 @@ class ChannelCard(QFrame):
             padding: 2px 4px;
             """
         )
-        self.count_lbl = QLabel("0 binds")
+        self.type_badge = QLabel(self._type_badge_text())
+        self.type_badge.setStyleSheet(
+            "color: #38BDF8; font-size: 9px; font-weight: 800; background: #0A152C; border: 1px solid #1E3A5F; border-radius: 4px; padding: 1px 4px;"
+        )
+        self.count_lbl = QLabel("0")
         self.count_lbl.setStyleSheet("color: #64748B; font-size: 10px; font-weight: 600;")
         top_meta.addWidget(self.code_lbl)
         top_meta.addWidget(self.val_lbl)
+        top_meta.addWidget(self.type_badge)
         top_meta.addWidget(self.count_lbl)
         top_meta.addStretch(1)
         left_col.addLayout(top_meta)
 
-        self.name_lbl = QLabel(spec.name)
+        self.name_lbl = QLabel(self.spec.name)
         self.name_lbl.setStyleSheet("color: #F0F9FF; font-size: 12px; font-weight: 700;")
         left_col.addWidget(self.name_lbl)
 
-        self.desc_lbl = QLabel(spec.short_desc)
+        self.desc_lbl = QLabel(self.spec.short_desc)
+        self.desc_lbl.setWordWrap(False)
         self.desc_lbl.setStyleSheet("color: #64748B; font-size: 10px;")
         left_col.addWidget(self.desc_lbl)
 
         ctrl_row = QHBoxLayout()
-        ctrl_row.setSpacing(6)
+        ctrl_row.setSpacing(5)
         self.enable_btn = AnimatedPillButton("ACTIVE", variant="active", radius=6.0, shimmer_on_hover=False)
         self.enable_btn.setCheckable(True)
         self.enable_btn.setChecked(True)
-        self.enable_btn.setFixedSize(62, 23)
+        self.enable_btn.setFixedSize(62, 28)
         self.enable_btn.toggled.connect(self._on_enable_toggled)
 
         self.collapse_btn = AnimatedPillButton("Fold", variant="secondary", radius=6.0, shimmer_on_hover=False)
-        self.collapse_btn.setFixedSize(52, 23)
+        self.collapse_btn.setFixedSize(48, 28)
         self.collapse_btn.clicked.connect(self.toggle_collapsed)
+
+        move_col = QVBoxLayout()
+        move_col.setContentsMargins(0, 0, 0, 0)
+        move_col.setSpacing(2)
+
+        arrow_font = self.font()
+        arrow_font.setPointSize(7)
+
+        self.up_btn = AnimatedPillButton("▲", variant="secondary", radius=4.0, shimmer_on_hover=False)
+        self.up_btn.setFont(arrow_font)
+        self.up_btn.setFixedSize(26, 14)
+        self.up_btn.setToolTip("Move channel up")
+        self.up_btn.clicked.connect(lambda: self.moveRequested.emit(self.config.channel_id, -1))
+
+        self.down_btn = AnimatedPillButton("▼", variant="secondary", radius=4.0, shimmer_on_hover=False)
+        self.down_btn.setFont(arrow_font)
+        self.down_btn.setFixedSize(26, 14)
+        self.down_btn.setToolTip("Move channel down")
+        self.down_btn.clicked.connect(lambda: self.moveRequested.emit(self.config.channel_id, 1))
+
+        move_col.addWidget(self.up_btn)
+        move_col.addWidget(self.down_btn)
+
         ctrl_row.addWidget(self.enable_btn)
         ctrl_row.addWidget(self.collapse_btn)
+        ctrl_row.addLayout(move_col)
         ctrl_row.addStretch(1)
         left_col.addLayout(ctrl_row)
 
-        root.addWidget(left_widget)
+        root.addWidget(self.left_widget)
 
-        self.canvas = ChannelRangeCanvas(spec)
+        self.canvas = ChannelRangeCanvas(self.spec)
         root.addWidget(self.canvas, 1)
 
         self.summary_lbl = QLabel("")
@@ -594,30 +638,107 @@ class ChannelCard(QFrame):
         root.addWidget(self.summary_lbl, 1)
 
         btn_col = QVBoxLayout()
-        btn_col.setSpacing(6)
+        btn_col.setContentsMargins(0, 0, 0, 0)
+        btn_col.setSpacing(5)
         btn_wrap = QWidget()
-        btn_wrap.setFixedWidth(88)
+        btn_wrap.setFixedWidth(90)
         btn_wrap.setStyleSheet("background: transparent;")
         btn_wrap.setLayout(btn_col)
 
+        top_right = QHBoxLayout()
+        top_right.setContentsMargins(0, 0, 0, 0)
+        top_right.addStretch(1)
+        self.delete_ch_btn = QPushButton("✕")
+        self.delete_ch_btn.setFixedSize(20, 18)
+        self.delete_ch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.delete_ch_btn.setToolTip("Delete this channel")
+        self.delete_ch_btn.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #0B152A;
+                color: #94A3B8;
+                border: 1px solid #1B2D4F;
+                border-radius: 5px;
+                padding: 0px;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            QPushButton:hover {
+                background-color: #4C0519;
+                color: #FB7185;
+                border-color: #FB7185;
+            }
+            """
+        )
+        self.delete_ch_btn.clicked.connect(lambda: self.deleteChannelRequested.emit(self.config.channel_id))
+        top_right.addWidget(self.delete_ch_btn)
+
         self.add_btn = AnimatedPillButton("+ Bind", variant="primary", radius=8.0)
-        self.add_btn.setFixedHeight(30)
-        self.add_btn.clicked.connect(lambda: self.addRequested.emit(self.spec.channel_id))
+        self.add_btn.setFixedHeight(28)
+        self.add_btn.clicked.connect(lambda: self.addRequested.emit(self.config.channel_id))
 
         self.remove_btn = AnimatedPillButton("Delete", variant="danger", radius=7.0, shimmer_on_hover=False)
-        self.remove_btn.setFixedHeight(27)
+        self.remove_btn.setFixedHeight(25)
         self.remove_btn.setEnabled(False)
-        self.remove_btn.clicked.connect(lambda: self.removeRequested.emit(self.spec.channel_id))
+        self.remove_btn.clicked.connect(lambda: self.removeRequested.emit(self.config.channel_id))
 
+        btn_col.addLayout(top_right)
         btn_col.addWidget(self.add_btn)
         btn_col.addWidget(self.remove_btn)
         btn_col.addStretch(1)
         root.addWidget(btn_wrap)
 
+    def _accent_hex(self) -> str:
+        if self.config.accent_color:
+            return self.config.accent_color
+        if self.config.source_kind == "mixup":
+            return "#2DD4BF"
+        hid = self.config.hardware_channel or self.config.channel_id
+        if hid in (1, 2):
+            return "#38BDF8"
+        if hid in (3, 4):
+            return "#22D3EE"
+        return "#60A5FA"
+
+    def _type_badge_text(self) -> str:
+        if self.config.source_kind == "mixup":
+            return "MIX"
+        if self.spec.hw_group == "aux":
+            return "AUX"
+        return "ANA"
+
+    def _apply_card_style(self) -> None:
+        accent_hex = self._accent_hex()
+        border_css = "2px solid #22D3EE" if self._channel_selected else "1px solid #1B2D4F"
+        left_w = "5px" if self._channel_selected else "4px"
+        bg = "#111E39" if self._channel_selected else "#0E182E"
+        self.setStyleSheet(
+            f"""
+            QFrame#ChannelCard {{
+                background-color: {bg};
+                border: {border_css};
+                border-left: {left_w} solid {accent_hex};
+                border-radius: 12px;
+            }}
+            """
+        )
+
+    def set_channel_selected(self, selected: bool) -> None:
+        if self._channel_selected != selected:
+            self._channel_selected = selected
+            self._apply_card_style()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.channelSelected.emit(self.config.channel_id)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
     def _on_enable_toggled(self, checked: bool) -> None:
         self.enable_btn.setText("ACTIVE" if checked else "MUTED")
         self.enable_btn.set_variant("active" if checked else "muted")
-        self.enabledToggled.emit(self.spec.channel_id, checked)
+        self.enabledToggled.emit(self.config.channel_id, checked)
 
     def toggle_collapsed(self) -> None:
         self.set_collapsed(not self._collapsed)
@@ -636,7 +757,32 @@ class ChannelCard(QFrame):
         live_value: int,
         selected_id: str | None,
         active_ids: set[str],
+        channel_selected: bool = False,
+        suppressed: bool = False,
     ) -> None:
+        self.config = config
+        self.spec = config.to_meta()
+        self._channel_selected = channel_selected
+        self._suppressed = suppressed
+        self._apply_card_style()
+
+        accent_hex = self._accent_hex()
+        self.code_lbl.setText(self.spec.code)
+        self.code_lbl.setStyleSheet(
+            f"""
+            background-color: #112244;
+            color: {accent_hex};
+            font-weight: 800;
+            font-size: 11px;
+            padding: 2px 7px;
+            border-radius: 6px;
+            """
+        )
+        self.type_badge.setText("OVR" if suppressed else self._type_badge_text())
+        self.name_lbl.setText(self.spec.name)
+        self.desc_lbl.setText(self.spec.short_desc)
+        self.desc_lbl.setToolTip(self.spec.short_desc)
+
         self.enable_btn.blockSignals(True)
         self.enable_btn.setChecked(config.enabled)
         self.enable_btn.setText("ACTIVE" if config.enabled else "MUTED")
@@ -645,7 +791,7 @@ class ChannelCard(QFrame):
 
         self.val_lbl.setText(str(live_value))
         n = len(config.bindings)
-        self.count_lbl.setText(f"{n} {'bind' if n == 1 else 'binds'}")
+        self.count_lbl.setText(f"{n}b")
         has_sel_here = any(b.id == selected_id for b in config.bindings)
         self.remove_btn.setEnabled(has_sel_here)
 
@@ -656,14 +802,24 @@ class ChannelCard(QFrame):
         else:
             summary = "No bindings mapped"
         self.summary_lbl.setText(summary)
-        self.canvas.set_data(config, live_value, selected_id, active_ids)
+        self.canvas.set_data(config, live_value, selected_id, active_ids, suppressed=suppressed)
 
-    def sync_live(self, config: ChannelConfig, live_value: int, active_ids: set[str], selected_id: str | None) -> None:
+    def sync_live(
+        self,
+        config: ChannelConfig,
+        live_value: int,
+        active_ids: set[str],
+        selected_id: str | None,
+        suppressed: bool = False,
+    ) -> None:
         val_txt = str(live_value)
         if self.val_lbl.text() != val_txt:
             self.val_lbl.setText(val_txt)
+        if self._suppressed != suppressed:
+            self._suppressed = suppressed
+            self.type_badge.setText("OVR" if suppressed else self._type_badge_text())
         has_sel_here = any(b.id == selected_id for b in config.bindings)
         if self.remove_btn.isEnabled() != has_sel_here:
             self.remove_btn.setEnabled(has_sel_here)
         if not self._collapsed:
-            self.canvas.set_live_state(live_value, active_ids, selected_id)
+            self.canvas.set_live_state(live_value, active_ids, selected_id, suppressed=suppressed)

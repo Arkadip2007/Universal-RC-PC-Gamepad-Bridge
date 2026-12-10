@@ -1,0 +1,635 @@
+"""Create Channel & Programmable Mix-Up Builder Dialogs (Hardware Available vs Unlimited Mix-Up)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QScrollArea,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.models import (
+    HARDWARE_BY_ID,
+    HARDWARE_SPECS,
+    RC_MAX,
+    RC_MIN,
+    ChannelConfig,
+    MixCondition,
+    MixRule,
+    Profile,
+    RangeBinding,
+)
+from app.widgets.animated_button import AnimatedPillButton
+from app.widgets.key_capture import KeyCaptureDialog
+
+
+class _ConditionRowWidget(QFrame):
+    """Editable single hardware input rule inside MixRuleEditorWidget."""
+
+    def __init__(
+        self,
+        cond: MixCondition,
+        on_changed,
+        on_remove,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._on_changed = on_changed
+        self._on_remove = on_remove
+        self._cond_id = cond.id
+
+        self.setStyleSheet(
+            "QFrame { background-color: #091225; border: 1px solid #1E3A5F; border-radius: 9px; }"
+        )
+        root = QVBoxLayout(self)
+        root.setContentsMargins(10, 7, 10, 7)
+        root.setSpacing(6)
+
+        top = QHBoxLayout()
+        top.setSpacing(6)
+
+        self.src_combo = QComboBox()
+        self.src_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.src_combo.setMinimumWidth(210)
+        for spec in HARDWARE_SPECS:
+            tag = "ANA" if spec.hw_group == "analog" else "AUX"
+            self.src_combo.addItem(f"{spec.code} · {spec.name} [{tag}]", spec.channel_id)
+        idx = self.src_combo.findData(cond.source_hw)
+        if idx >= 0:
+            self.src_combo.setCurrentIndex(idx)
+        self.src_combo.currentIndexChanged.connect(self._on_source_changed)
+
+        self.trig_combo = QComboBox()
+        self.trig_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.trig_combo.setMinimumWidth(156)
+        self.trig_combo.addItem("Range / Hold", "range")
+        self.trig_combo.addItem("Multi-Tap (+Hold)", "multi_tap")
+        self.trig_combo.addItem("N-Tap Start/Stop", "latch_tap")
+        t_idx = self.trig_combo.findData(cond.trigger)
+        if t_idx >= 0:
+            self.trig_combo.setCurrentIndex(t_idx)
+        self.trig_combo.currentIndexChanged.connect(self._on_trigger_changed)
+
+        self.rem_btn = AnimatedPillButton("✕", variant="danger", radius=6.0, shimmer_on_hover=False)
+        self.rem_btn.setFixedSize(26, 26)
+        self.rem_btn.setToolTip("Remove condition")
+        self.rem_btn.clicked.connect(lambda: self._on_remove(self))
+
+        top.addWidget(self.src_combo, 1)
+        top.addWidget(self.trig_combo)
+        top.addWidget(self.rem_btn)
+        root.addLayout(top)
+
+        range_row = QHBoxLayout()
+        range_row.setSpacing(8)
+        r_lbl = QLabel("Active Threshold:")
+        r_lbl.setStyleSheet("color: #93C5FD; font-size: 11px; border: none;")
+
+        self.min_spin = QSpinBox()
+        self.min_spin.setRange(RC_MIN, RC_MAX)
+        self.min_spin.setSingleStep(25)
+        self.min_spin.setPrefix("Min ")
+        self.min_spin.setValue(cond.min_val)
+        self.min_spin.setFixedWidth(92)
+        self.min_spin.valueChanged.connect(lambda: self._on_changed())
+
+        self.max_spin = QSpinBox()
+        self.max_spin.setRange(RC_MIN, RC_MAX)
+        self.max_spin.setSingleStep(25)
+        self.max_spin.setPrefix("Max ")
+        self.max_spin.setValue(cond.max_val)
+        self.max_spin.setFixedWidth(92)
+        self.max_spin.valueChanged.connect(lambda: self._on_changed())
+
+        range_row.addWidget(r_lbl)
+        range_row.addWidget(self.min_spin)
+        range_row.addWidget(self.max_spin)
+        range_row.addStretch(1)
+        root.addLayout(range_row)
+
+        self.tap_row_widget = QWidget()
+        self.tap_row_widget.setStyleSheet("background: transparent;")
+        tap_row = QHBoxLayout(self.tap_row_widget)
+        tap_row.setContentsMargins(0, 0, 0, 0)
+        tap_row.setSpacing(8)
+
+        self.start_lbl = QLabel("Taps to Start:")
+        self.start_lbl.setStyleSheet("color: #7DD3FC; font-size: 11px; border: none;")
+        self.start_spin = QSpinBox()
+        self.start_spin.setRange(1, 100)
+        self.start_spin.setSuffix("x")
+        self.start_spin.setValue(cond.start_taps)
+        self.start_spin.setMinimumWidth(72)
+        self.start_spin.setToolTip("Number of quick entries (2=Double, 3=Triple, up to 100)")
+        self.start_spin.valueChanged.connect(lambda: self._on_changed())
+
+        self.stop_lbl = QLabel("Taps to Stop:")
+        self.stop_lbl.setStyleSheet("color: #7DD3FC; font-size: 11px; border: none;")
+        self.stop_spin = QSpinBox()
+        self.stop_spin.setRange(1, 100)
+        self.stop_spin.setSuffix("x")
+        self.stop_spin.setValue(cond.stop_taps)
+        self.stop_spin.setMinimumWidth(72)
+        self.stop_spin.setToolTip("Number of taps to turn OFF this latched condition")
+        self.stop_spin.valueChanged.connect(lambda: self._on_changed())
+
+        gap_lbl = QLabel("Tap Window:")
+        gap_lbl.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
+        self.gap_spin = QSpinBox()
+        self.gap_spin.setRange(150, 3000)
+        self.gap_spin.setSingleStep(50)
+        self.gap_spin.setSuffix(" ms")
+        self.gap_spin.setValue(cond.tap_gap_ms)
+        self.gap_spin.setMinimumWidth(88)
+        self.gap_spin.valueChanged.connect(lambda: self._on_changed())
+
+        tap_row.addWidget(self.start_lbl)
+        tap_row.addWidget(self.start_spin)
+        tap_row.addWidget(self.stop_lbl)
+        tap_row.addWidget(self.stop_spin)
+        tap_row.addWidget(gap_lbl)
+        tap_row.addWidget(self.gap_spin)
+        tap_row.addStretch(1)
+        root.addWidget(self.tap_row_widget)
+
+        self._sync_trigger_visibility()
+
+    def _on_source_changed(self) -> None:
+        hw_id = int(self.src_combo.currentData())
+        spec = HARDWARE_BY_ID.get(hw_id)
+        if spec and spec.hw_group == "aux":
+            self.min_spin.blockSignals(True)
+            self.max_spin.blockSignals(True)
+            self.min_spin.setValue(1800)
+            self.max_spin.setValue(2000)
+            self.min_spin.blockSignals(False)
+            self.max_spin.blockSignals(False)
+        self._on_changed()
+
+    def _on_trigger_changed(self) -> None:
+        self._sync_trigger_visibility()
+        self._on_changed()
+
+    def _sync_trigger_visibility(self) -> None:
+        trig = str(self.trig_combo.currentData())
+        is_tap = trig in ("multi_tap", "latch_tap")
+        is_latch = trig == "latch_tap"
+        self.tap_row_widget.setVisible(is_tap)
+        self.stop_lbl.setVisible(is_latch)
+        self.stop_spin.setVisible(is_latch)
+        self.start_lbl.setText("Start Taps:" if is_latch else "Tap Count:")
+
+    def to_condition(self) -> MixCondition:
+        lo = self.min_spin.value()
+        hi = max(lo, self.max_spin.value())
+        return MixCondition(
+            source_hw=int(self.src_combo.currentData()),
+            trigger=str(self.trig_combo.currentData()),
+            min_val=lo,
+            max_val=hi,
+            start_taps=self.start_spin.value(),
+            stop_taps=self.stop_spin.value(),
+            tap_gap_ms=self.gap_spin.value(),
+            id=self._cond_id,
+        ).normalized()
+
+
+class MixRuleEditorWidget(QWidget):
+    """Shared reusable builder/editor for Programmable Mix-Up conditions & conflict priority."""
+
+    def __init__(self, rule: MixRule, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._rows: list[_ConditionRowWidget] = []
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(10)
+
+        # Combinator & Add Condition header
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(8)
+        lbl = QLabel("Condition Logic:")
+        lbl.setStyleSheet("color: #7DD3FC; font-weight: 700;")
+        self.logic_combo = QComboBox()
+        self.logic_combo.addItem("ALL Conditions Active (AND)", "AND")
+        self.logic_combo.addItem("ANY Condition Active (OR)", "OR")
+        self.logic_combo.setCurrentIndex(0 if rule.logic == "AND" else 1)
+
+        add_cond_btn = AnimatedPillButton("+ Add Input Condition", variant="cyan", radius=7.0)
+        add_cond_btn.setFixedSize(164, 29)
+        add_cond_btn.clicked.connect(lambda: self.add_condition(MixCondition(source_hw=5)))
+
+        top_bar.addWidget(lbl)
+        top_bar.addWidget(self.logic_combo)
+        top_bar.addStretch(1)
+        top_bar.addWidget(add_cond_btn)
+        root.addLayout(top_bar)
+
+        # Scrollable conditions container
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMinimumHeight(180)
+        scroll.setMaximumHeight(250)
+        scroll.setStyleSheet("QScrollArea { background-color: #050914; border: 1px solid #1B2D4F; border-radius: 10px; }")
+        self._cond_container = QWidget()
+        self._cond_container.setStyleSheet("background: transparent;")
+        self._cond_layout = QVBoxLayout(self._cond_container)
+        self._cond_layout.setContentsMargins(8, 8, 8, 8)
+        self._cond_layout.setSpacing(7)
+        self._cond_layout.addStretch(1)
+        scroll.setWidget(self._cond_container)
+        root.addWidget(scroll)
+
+        # Conflict & Observation Priority Panel
+        conf_card = QFrame()
+        conf_card.setStyleSheet(
+            "QFrame { background-color: #0E182E; border: 1px solid #1E3A5F; border-radius: 10px; }"
+        )
+        cf_v = QVBoxLayout(conf_card)
+        cf_v.setContentsMargins(12, 10, 12, 10)
+        cf_v.setSpacing(8)
+
+        row_c = QHBoxLayout()
+        row_c.setSpacing(10)
+        c_lbl = QLabel("Parent Conflict Mode:")
+        c_lbl.setStyleSheet("color: #7DD3FC; font-weight: 700; border: none;")
+        self.conflict_combo = QComboBox()
+        self.conflict_combo.addItem("Exclusive (Suppress Parents)", "exclusive")
+        self.conflict_combo.addItem("Co-Exist (Keep Parents Active)", "coexist")
+        self.conflict_combo.setCurrentIndex(0 if rule.conflict_mode == "exclusive" else 1)
+        self.conflict_combo.currentIndexChanged.connect(self._sync_conflict_controls)
+
+        self.obs_lbl = QLabel("Observe:")
+        self.obs_lbl.setStyleSheet("color: #BAE6FD; font-weight: 600; border: none;")
+        self.obs_spin = QSpinBox()
+        self.obs_spin.setRange(0, 300)
+        self.obs_spin.setSingleStep(5)
+        self.obs_spin.setSuffix(" ms")
+        self.obs_spin.setValue(rule.observation_ms)
+        self.obs_spin.setMinimumWidth(84)
+        self.obs_spin.setToolTip(
+            "Small lookahead window (0–300 ms) to hold off individual switches until Mix-Up completes"
+        )
+
+        row_c.addWidget(c_lbl)
+        row_c.addWidget(self.conflict_combo, 1)
+        row_c.addWidget(self.obs_lbl)
+        row_c.addWidget(self.obs_spin)
+        cf_v.addLayout(row_c)
+
+        # Selective Parent Suppression checkboxes (for Exclusive mode)
+        self.supp_wrap = QWidget()
+        self.supp_wrap.setStyleSheet("background: transparent;")
+        supp_row = QHBoxLayout(self.supp_wrap)
+        supp_row.setContentsMargins(0, 0, 0, 0)
+        supp_row.setSpacing(10)
+        s_lbl = QLabel("Suppress Specific Parents (unchecked = Auto All):")
+        s_lbl.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
+        supp_row.addWidget(s_lbl)
+        self._supp_checks: dict[int, QCheckBox] = {}
+        for spec in HARDWARE_SPECS:
+            chk = QCheckBox(spec.code)
+            chk.setStyleSheet("border: none; font-size: 11px;")
+            chk.setChecked(spec.channel_id in rule.suppress_hw_ids)
+            self._supp_checks[spec.channel_id] = chk
+            supp_row.addWidget(chk)
+        supp_row.addStretch(1)
+        cf_v.addWidget(self.supp_wrap)
+
+        root.addWidget(conf_card)
+
+        for cond in rule.conditions:
+            self.add_condition(cond)
+        if not self._rows:
+            self.add_condition(MixCondition(source_hw=5))
+
+        self._sync_conflict_controls()
+
+    def add_condition(self, cond: MixCondition) -> None:
+        if len(self._rows) >= 8:
+            return
+        row = _ConditionRowWidget(cond, self._refresh_source_checks, self._remove_condition, self)
+        self._rows.append(row)
+        self._cond_layout.insertWidget(self._cond_layout.count() - 1, row)
+        self._refresh_remove_buttons()
+        self._refresh_source_checks()
+
+    def _remove_condition(self, row: _ConditionRowWidget) -> None:
+        if len(self._rows) <= 1:
+            return
+        self._rows.remove(row)
+        self._cond_layout.removeWidget(row)
+        row.deleteLater()
+        self._refresh_remove_buttons()
+        self._refresh_source_checks()
+
+    def _refresh_remove_buttons(self) -> None:
+        can_rem = len(self._rows) > 1
+        for r in self._rows:
+            r.rem_btn.setEnabled(can_rem)
+
+    def _refresh_source_checks(self) -> None:
+        used_hw = {int(r.src_combo.currentData()) for r in self._rows}
+        for hid, chk in self._supp_checks.items():
+            chk.setVisible(hid in used_hw)
+            if hid not in used_hw:
+                chk.setChecked(False)
+
+    def _sync_conflict_controls(self) -> None:
+        is_excl = self.conflict_combo.currentData() == "exclusive"
+        self.obs_lbl.setVisible(is_excl)
+        self.obs_spin.setVisible(is_excl)
+        self.supp_wrap.setVisible(is_excl)
+
+    def build_rule(self) -> MixRule:
+        conds = [r.to_condition() for r in self._rows]
+        used_hw = {c.source_hw for c in conds}
+        chosen_supp = [hid for hid, chk in self._supp_checks.items() if hid in used_hw and chk.isChecked()]
+        return MixRule(
+            logic=str(self.logic_combo.currentData()),
+            conditions=conds,
+            conflict_mode=str(self.conflict_combo.currentData()),
+            suppress_hw_ids=chosen_supp,
+            observation_ms=self.obs_spin.value(),
+        ).normalized()
+
+
+class CreateChannelDialog(QDialog):
+    """Create Channel popup displaying Available Hardware (X/6) and Unlimited Mix-Up Builder."""
+
+    def __init__(self, profile: Profile, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.profile = profile
+        self.result_mode: str = ""  # "hardware" | "mixup"
+        self.created_channel: ChannelConfig | None = None
+        self._initial_key: str = ""
+
+        self.setWindowTitle("Create Channel — Hardware Available / Programmable Mix-Up")
+        self.setMinimumSize(820, 610)
+        self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        # Availability Banner showing exact N/6 (Analog vs Aux) free count
+        total, analog_n, aux_n = profile.available_counts()
+        avail_frame = QFrame()
+        avail_frame.setStyleSheet(
+            "QFrame { background-color: #0E182E; border: 1px solid #1E3A5F; border-radius: 10px; }"
+        )
+        af = QHBoxLayout(avail_frame)
+        af.setContentsMargins(14, 10, 14, 10)
+        af.setSpacing(10)
+
+        badge_col = "#22D3EE" if total > 0 else "#FB923C"
+        avail_badge = QLabel(f"Available Hardware: {total} / 6")
+        avail_badge.setStyleSheet(
+            f"background-color: #050914; color: {badge_col}; border: 1px solid {badge_col}; "
+            "border-radius: 7px; padding: 4px 10px; font-weight: 800; font-size: 12px;"
+        )
+        detail_txt = (
+            f"{analog_n} Analog + {aux_n} Auxiliary physical input(s) free to add"
+            if total > 0
+            else "All 6 physical channels (4 Analog + 2 Aux) are in use · Create unlimited Mix-Ups below!"
+        )
+        detail_lbl = QLabel(detail_txt)
+        detail_lbl.setStyleSheet("color: #BAE6FD; font-size: 12px; border: none;")
+        af.addWidget(avail_badge)
+        af.addWidget(detail_lbl, 1)
+        root.addWidget(avail_frame)
+
+        # Two-tab switcher
+        tab_row = QHBoxLayout()
+        tab_row.setSpacing(8)
+        self.hw_tab_btn = AnimatedPillButton(f"Available Hardware ({total})", variant="secondary", radius=8.0)
+        self.hw_tab_btn.setFixedHeight(34)
+        self.mix_tab_btn = AnimatedPillButton("Mix-Up / Programmable (Unlimited)", variant="primary", radius=8.0)
+        self.mix_tab_btn.setFixedHeight(34)
+        self.hw_tab_btn.clicked.connect(lambda: self._switch_tab(0))
+        self.mix_tab_btn.clicked.connect(lambda: self._switch_tab(1))
+        tab_row.addWidget(self.hw_tab_btn, 1)
+        tab_row.addWidget(self.mix_tab_btn, 1)
+        root.addLayout(tab_row)
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_hw_page())
+        self.stack.addWidget(self._build_mix_page())
+        root.addWidget(self.stack, 1)
+
+        # Default to Mix-Up tab when Available Hardware == 0, else Available Hardware tab
+        self._switch_tab(0 if total > 0 else 1)
+
+    def _switch_tab(self, idx: int) -> None:
+        self.stack.setCurrentIndex(idx)
+        self.hw_tab_btn.set_variant("primary" if idx == 0 else "secondary")
+        self.mix_tab_btn.set_variant("primary" if idx == 1 else "secondary")
+
+    def _build_hw_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(10)
+
+        avail = self.profile.available_hardware_specs()
+        self.hw_list = QListWidget()
+        self.hw_list.setStyleSheet(
+            """
+            QListWidget { background-color: #050914; border: 1px solid #1B2D4F; border-radius: 10px; padding: 6px; }
+            QListWidget::item { padding: 9px 10px; border-radius: 7px; color: #E0F2FE; }
+            QListWidget::item:selected { background-color: #0C4A6E; border: 1px solid #38BDF8; }
+            """
+        )
+        for spec in avail:
+            kind_tag = "ANALOG STICK" if spec.hw_group == "analog" else "AUXILIARY SWITCH"
+            it = QListWidgetItem(f"{spec.code}  —  {spec.name}   [{kind_tag}]   ({spec.short_desc})")
+            it.setData(Qt.ItemDataRole.UserRole, spec.channel_id)
+            self.hw_list.addItem(it)
+
+        if avail:
+            self.hw_list.setCurrentRow(0)
+            layout.addWidget(self.hw_list, 1)
+        else:
+            self.hw_list.setVisible(False)
+            empty_lbl = QLabel(
+                "No unused physical channels left (0 / 6 Available).\n"
+                "Delete a hardware channel first to add it back, or switch to the 'Mix-Up / Programmable' tab."
+            )
+            empty_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_lbl.setStyleSheet(
+                "background-color: #050914; border: 1px solid #1B2D4F; border-radius: 10px; "
+                "color: #64748B; font-size: 12px; padding: 24px;"
+            )
+            layout.addWidget(empty_lbl, 1)
+
+        name_row = QHBoxLayout()
+        n_lbl = QLabel("Custom Name (optional):")
+        n_lbl.setStyleSheet("color: #93C5FD;")
+        self.hw_name_edit = QLineEdit()
+        self.hw_name_edit.setPlaceholderText("Leave empty to use default physical channel name...")
+        name_row.addWidget(n_lbl)
+        name_row.addWidget(self.hw_name_edit, 1)
+        layout.addLayout(name_row)
+
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        cancel_btn = AnimatedPillButton("Cancel", variant="secondary", radius=8.0)
+        cancel_btn.setFixedSize(96, 34)
+        cancel_btn.clicked.connect(self.reject)
+        self.add_hw_btn = AnimatedPillButton("Add Hardware Channel", variant="primary", radius=8.0)
+        self.add_hw_btn.setFixedSize(184, 34)
+        self.add_hw_btn.setEnabled(bool(avail))
+        self.add_hw_btn.clicked.connect(self._accept_hardware)
+        foot.addWidget(cancel_btn)
+        foot.addWidget(self.add_hw_btn)
+        layout.addLayout(foot)
+        return page
+
+    def _build_mix_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 6, 0, 0)
+        layout.setSpacing(10)
+
+        name_row = QHBoxLayout()
+        n_lbl = QLabel("Mix-Up Name:")
+        n_lbl.setStyleSheet("color: #7DD3FC; font-weight: 700;")
+        self.mix_name_edit = QLineEdit()
+        self.mix_name_edit.setText(f"Mix-Up #{self.profile.next_mixup_id()}")
+        name_row.addWidget(n_lbl)
+        name_row.addWidget(self.mix_name_edit, 1)
+        layout.addLayout(name_row)
+
+        default_rule = MixRule(
+            logic="AND",
+            conditions=[
+                MixCondition(source_hw=1, trigger="range", min_val=1800, max_val=2000),
+                MixCondition(source_hw=5, trigger="multi_tap", min_val=1800, max_val=2000, start_taps=2),
+            ],
+            conflict_mode="coexist",
+            observation_ms=0,
+        )
+        self.rule_editor = MixRuleEditorWidget(default_rule, self)
+        layout.addWidget(self.rule_editor, 1)
+
+        # Optional initial action binding when triggered
+        bind_row = QHBoxLayout()
+        bind_row.setSpacing(8)
+        b_lbl = QLabel("Initial Key / Action (optional):")
+        b_lbl.setStyleSheet("color: #93C5FD; font-weight: 600;")
+        self.bind_key_btn = AnimatedPillButton("None (Bind Later)", variant="secondary", radius=7.0)
+        self.bind_key_btn.setFixedHeight(28)
+        self.bind_key_btn.setMinimumWidth(148)
+        self.bind_key_btn.clicked.connect(self._pick_initial_key)
+
+        self.bind_mode_combo = QComboBox()
+        self.bind_mode_combo.addItem("Hold", "hold")
+        self.bind_mode_combo.addItem("Tap (1000ms)", "tap")
+        self.bind_mode_combo.setVisible(False)
+
+        bind_row.addWidget(b_lbl)
+        bind_row.addWidget(self.bind_key_btn)
+        bind_row.addWidget(self.bind_mode_combo)
+        bind_row.addStretch(1)
+        layout.addLayout(bind_row)
+
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        cancel_btn = AnimatedPillButton("Cancel", variant="secondary", radius=8.0)
+        cancel_btn.setFixedSize(96, 34)
+        cancel_btn.clicked.connect(self.reject)
+        create_btn = AnimatedPillButton("Create Mix-Up Channel", variant="cyan", radius=8.0)
+        create_btn.setFixedSize(192, 34)
+        create_btn.clicked.connect(self._accept_mixup)
+        foot.addWidget(cancel_btn)
+        foot.addWidget(create_btn)
+        layout.addLayout(foot)
+        return page
+
+    def _pick_initial_key(self) -> None:
+        dlg = KeyCaptureDialog(self._initial_key or "X", self)
+        if dlg.exec() == KeyCaptureDialog.DialogCode.Accepted:
+            self._initial_key = dlg.selected_key
+            self.bind_key_btn.setText(f"Key: {self._initial_key}")
+            self.bind_key_btn.set_variant("active")
+            self.bind_mode_combo.setVisible(True)
+
+    def _accept_hardware(self) -> None:
+        item = self.hw_list.currentItem()
+        if item is None:
+            QMessageBox.information(self, "No Channel Selected", "Select an available physical channel.")
+            return
+        hw_id = int(item.data(Qt.ItemDataRole.UserRole))
+        self.created_channel = self.profile.add_hardware_channel(hw_id, self.hw_name_edit.text())
+        self.result_mode = "hardware"
+        self.accept()
+
+    def _accept_mixup(self) -> None:
+        rule = self.rule_editor.build_rule()
+        name = self.mix_name_edit.text().strip() or f"Mix-Up #{self.profile.next_mixup_id()}"
+        init_binding = None
+        if self._initial_key:
+            init_binding = RangeBinding(
+                key=self._initial_key,
+                min_val=1800,
+                max_val=2000,
+                mode=str(self.bind_mode_combo.currentData()),
+                color="#2DD4BF",
+            )
+        self.created_channel = self.profile.add_mixup_channel(name=name, mix_rule=rule, initial_binding=init_binding)
+        self.result_mode = "mixup"
+        self.accept()
+
+
+class EditMixRuleDialog(QDialog):
+    """Edit Rules dialog for an existing Mix-Up / Programmable channel."""
+
+    def __init__(self, ch_cfg: ChannelConfig, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.ch_cfg = ch_cfg
+        self.setWindowTitle(f"Edit Mix-Up Rules — {ch_cfg.name}")
+        self.setMinimumSize(790, 520)
+        self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
+
+        hdr = QLabel(f"Programmable Rules & Priority — {ch_cfg.to_meta().code} ({ch_cfg.name})")
+        hdr.setStyleSheet("color: #F0F9FF; font-size: 14px; font-weight: 800;")
+        root.addWidget(hdr)
+
+        rule = ch_cfg.mix_rule or MixRule()
+        self.rule_editor = MixRuleEditorWidget(rule, self)
+        root.addWidget(self.rule_editor, 1)
+
+        foot = QHBoxLayout()
+        foot.addStretch(1)
+        cancel_btn = AnimatedPillButton("Cancel", variant="secondary", radius=8.0)
+        cancel_btn.setFixedSize(96, 34)
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = AnimatedPillButton("Apply Mix-Up Rules", variant="primary", radius=8.0)
+        save_btn.setFixedSize(164, 34)
+        save_btn.clicked.connect(self._save)
+        foot.addWidget(cancel_btn)
+        foot.addWidget(save_btn)
+        root.addLayout(foot)
+
+    def _save(self) -> None:
+        self.ch_cfg.mix_rule = self.rule_editor.build_rule()
+        self.ch_cfg.normalized()
+        self.accept()

@@ -1,26 +1,32 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+$PyExe = ".\.venv\Scripts\python.exe"
+if (-not (Test-Path $PyExe)) {
+    $PyExe = "..\Version_7_2_1_Blue_Studio_EXE\.venv\Scripts\python.exe"
+}
+
 # Generate custom Ocean-Blue & Sky-Blue emblem icon
-.\.venv\Scripts\python.exe -c "
+& $PyExe -c "
 import os; os.environ['QT_QPA_PLATFORM']='offscreen'
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from app.app_icon import ensure_ico_file
 app = QApplication([])
-ensure_ico_file(Path('assets/rc_bridge_v7_1.ico'))
-print('Generated assets/rc_bridge_v7_1.ico')
+ensure_ico_file(Path('assets/rc_bridge_v7_2.ico'))
+print('Generated assets/rc_bridge_v7_2.ico')
 "
+if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXITCODE" }
 
 # Build standalone single-file Windows EXE with UAC Admin manifest and zero CMD window
-.\.venv\Scripts\pyinstaller.exe `
+& $PyExe -m PyInstaller `
     --noconfirm `
     --clean `
     --onefile `
     --windowed `
     --uac-admin `
-    --name "RC_Bridge_Studio_v7.1" `
-    --icon "assets/rc_bridge_v7_1.ico" `
+    --name "RC_Bridge_Studio_v7.2.0" `
+    --icon "assets/rc_bridge_v7_2.ico" `
     --distpath "." `
     --exclude-module PySide6.QtWebEngineCore `
     --exclude-module PySide6.QtWebEngineWidgets `
@@ -37,13 +43,15 @@ print('Generated assets/rc_bridge_v7_1.ico')
     --exclude-module PySide6.QtSvg `
     main.py
 
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
+
 if (Test-Path ".\dist") {
     Remove-Item ".\dist" -Recurse -Force -ErrorAction SilentlyContinue
 }
 if (Test-Path ".\build") {
     Remove-Item ".\build" -Recurse -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path ".\RC_Bridge_Studio_v7.1.spec") {
-    Remove-Item ".\RC_Bridge_Studio_v7.1.spec" -Force -ErrorAction SilentlyContinue
+if (Test-Path ".\RC_Bridge_Studio_v7.2.0.spec") {
+    Remove-Item ".\RC_Bridge_Studio_v7.2.0.spec" -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Build Complete: RC_Bridge_Studio_v7.1.exe"
+Write-Host "Build Complete: RC_Bridge_Studio_v7.2.0.exe"
