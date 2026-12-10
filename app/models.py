@@ -98,6 +98,8 @@ class RangeBinding:
     max_val: int = 2000
     mode: TriggerMode = "hold"
     tap_ms: int = 45
+    tap_delay_ms: int = 1000
+    tap_count: int = 0  # 0 = Continuous loop while inside range; 1..9999 = N taps per entry
     mouse_speed: int = 14
     mouse_proportional: bool = True
     mouse_curve: list[list[float]] = field(default_factory=lambda: [list(p) for p in DEFAULT_MOUSE_CURVE])
@@ -112,7 +114,9 @@ class RangeBinding:
         hi = max(lo + 10, min(RC_MAX, int(self.max_val)))
         self.min_val = lo
         self.max_val = hi
-        self.tap_ms = max(15, min(500, int(self.tap_ms)))
+        self.tap_ms = max(10, min(500, int(self.tap_ms)))
+        self.tap_delay_ms = max(15, min(600000, int(self.tap_delay_ms)))
+        self.tap_count = max(0, min(9999, int(self.tap_count)))
         self.mouse_speed = max(1, min(60, int(self.mouse_speed)))
         self.mouse_curve = normalize_curve_points(self.mouse_curve)
         self.mouse_curve_smooth = bool(self.mouse_curve_smooth)
@@ -146,6 +150,8 @@ class RangeBinding:
             max_val=int(data.get("max_val", 2000)),
             mode=mode,
             tap_ms=int(data.get("tap_ms", 45)),
+            tap_delay_ms=int(data.get("tap_delay_ms", 1000)),
+            tap_count=int(data.get("tap_count", 0)),
             mouse_speed=int(data.get("mouse_speed", 14)),
             mouse_proportional=bool(data.get("mouse_proportional", True)),
             mouse_curve=normalize_curve_points(raw_curve),
@@ -327,7 +333,7 @@ def build_default_profile(name: str = "Default") -> Profile:
                 7,
                 True,
                 [
-                    RangeBinding("Space", 1800, 2000, "tap", tap_ms=45, color="#2DD4BF"),
+                    RangeBinding("Space", 1800, 2000, "tap", tap_delay_ms=1000, tap_count=0, color="#2DD4BF"),
                 ],
             ),
         },
@@ -367,7 +373,7 @@ def build_racing_preset(name: str = "Racing (Arrows)") -> Profile:
             ),
             5: ChannelConfig(5, True, [RangeBinding("Shift", 1800, 2000, "hold", color="#0EA5E9")]),
             6: ChannelConfig(6, True, [RangeBinding("Space", 1800, 2000, "hold", color="#2DD4BF")]),
-            7: ChannelConfig(7, True, [RangeBinding("Enter", 1800, 2000, "tap", tap_ms=45, color="#60A5FA")]),
+            7: ChannelConfig(7, True, [RangeBinding("Enter", 1800, 2000, "tap", tap_delay_ms=1000, tap_count=0, color="#60A5FA")]),
         },
     ).ensure_all_channels()
 

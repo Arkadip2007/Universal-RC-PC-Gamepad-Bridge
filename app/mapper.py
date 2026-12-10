@@ -166,6 +166,12 @@ class _PendingTap:
     release_at: float
 
 
+@dataclass
+class _TapSequenceState:
+    taps_fired: int = 0
+    next_fire_at: float = 0.0
+
+
 class MappingEngine:
     """Evaluates live 1000..2000 RC values and injects keyboard and mouse actions."""
 
@@ -179,13 +185,17 @@ class MappingEngine:
         self._mouse_mover = mouse_mover
         self._clock = clock
         self._token_owners: dict[str, set[str]] = {}
-        self._tap_inside: set[str] = set()
+        self._tap_states: dict[str, _TapSequenceState] = {}
         self._pending_taps: list[_PendingTap] = []
         self._hold_repeat_next: dict[str, float] = {}
         self._primed: bool = False
         self._mouse_frac_x: float = 0.0
         self._mouse_frac_y: float = 0.0
         self.active_binding_ids: set[str] = set()
+
+    def reset_tap_state(self, binding_id: str) -> None:
+        """Reset tap sequence counters for a binding after user edits tap settings."""
+        self._tap_states.pop(binding_id, None)
 
     def _acquire_tokens(self, owner_id: str, tokens: list[str]) -> bool:
         to_press: list[str] = []
@@ -219,7 +229,7 @@ class MappingEngine:
             self._token_owners.clear()
             self._sender(all_tokens, False)
         self._pending_taps.clear()
-        self._tap_inside.clear()
+        self._tap_states.clear()
         self._hold_repeat_next.clear()
         self._primed = False
         self._mouse_frac_x = 0.0
@@ -247,11 +257,13 @@ class MappingEngine:
             return self.active_binding_ids
 
         still_pending: list[_PendingTap] = []
+        pending_ids: set[str] = set()
         for tap in self._pending_taps:
             if now >= tap.release_at:
                 self._release_tokens(f"tap:{tap.binding_id}", tap.tokens)
             else:
                 still_pending.append(tap)
+                pending_ids.add(tap.binding_id)
         self._pending_taps = still_pending
 
         desired_hold: dict[str, list[str]] = {}
@@ -286,16 +298,31 @@ class MappingEngine:
                     desired_hold[f"hold:{binding.id}"] = tokens
                 else:
                     current_tap_inside.add(binding.id)
-                    if self._primed and binding.id not in self._tap_inside:
-                        owner_id = f"tap:{binding.id}"
-                        self._acquire_tokens(owner_id, tokens)
-                        self._pending_taps.append(
-                            _PendingTap(
-                                binding_id=binding.id,
-                                tokens=tokens,
-                                release_at=now + (binding.tap_ms / 1000.0),
-                            )
+                    delay_s = max(0.015, binding.tap_delay_ms / 1000.0)
+                    if not self._primed:
+                        self._tap_states[binding.id] = _TapSequenceState(
+                            taps_fired=(binding.tap_count if binding.tap_count > 0 else 0),
+                            next_fire_at=now + delay_s,
                         )
+                    else:
+                        st = self._tap_states.get(binding.id)
+                        if st is None:
+                            st = _TapSequenceState(taps_fired=0, next_fire_at=now)
+                            self._tap_states[binding.id] = st
+                        limit_ok = (binding.tap_count == 0) or (st.taps_fired < binding.tap_count)
+                        if limit_ok and now >= st.next_fire_at and binding.id not in pending_ids:
+                            pulse_s = min(max(0.006, binding.tap_ms / 1000.0), delay_s * 0.45)
+                            owner_id = f"tap:{binding.id}"
+                            self._acquire_tokens(owner_id, tokens)
+                            self._pending_taps.append(
+                                _PendingTap(
+                                    binding_id=binding.id,
+                                    tokens=tokens,
+                                    release_at=now + pulse_s,
+                                )
+                            )
+                            st.taps_fired += 1
+                            st.next_fire_at = now + delay_s
 
         if mouse_dx != 0.0 or mouse_dy != 0.0:
             self._mouse_frac_x += mouse_dx
@@ -344,7 +371,8 @@ class MappingEngine:
                 self._sender([repeatable[-1]], True)
                 self._hold_repeat_next[new_owner] = now + _REPEAT_INTERVAL_S
 
-        self._tap_inside = current_tap_inside
+        for gone_id in [bid for bid in self._tap_states if bid not in current_tap_inside]:
+            del self._tap_states[gone_id]
         self._primed = True
         self.active_binding_ids = triggered_ids
         return triggered_ids

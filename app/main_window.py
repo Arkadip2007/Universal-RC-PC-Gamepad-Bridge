@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QKeySequence, QPainter, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -67,6 +68,7 @@ from app.serial_reader import (
     list_serial_ports,
 )
 from app.widgets.animated_button import AnimatedPillButton
+from app.widgets.color_picker import ColorPickerDialog
 from app.widgets.curve_editor import MouseCurveDialog
 from app.widgets.gimbal_view import MonitorCalibrationTab
 from app.widgets.key_capture import KeyCaptureDialog
@@ -105,6 +107,12 @@ QSpinBox::up-button, QSpinBox::down-button {
     background-color: #0F1B35;
     border-left: 1px solid #1E3A5F;
     width: 16px;
+}
+QSpinBox::up-button {
+    border-top-right-radius: 7px;
+}
+QSpinBox::down-button {
+    border-bottom-right-radius: 7px;
 }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover {
     background-color: #1D4ED8;
@@ -159,7 +167,22 @@ class MainWindow(QMainWindow):
         self._is_admin = is_running_as_admin()
         self._icon = build_app_icon()
         self.setWindowIcon(self._icon)
-        QApplication.instance().setStyleSheet(MIDNIGHT_BLUE_STYLESHEET)
+
+        qapp = QApplication.instance()
+        qapp.setStyle("Fusion")
+        dark_pal = QPalette()
+        dark_pal.setColor(QPalette.ColorRole.Window, QColor("#060B18"))
+        dark_pal.setColor(QPalette.ColorRole.WindowText, QColor("#E0F2FE"))
+        dark_pal.setColor(QPalette.ColorRole.Base, QColor("#050914"))
+        dark_pal.setColor(QPalette.ColorRole.AlternateBase, QColor("#0A1224"))
+        dark_pal.setColor(QPalette.ColorRole.Text, QColor("#F0F9FF"))
+        dark_pal.setColor(QPalette.ColorRole.Button, QColor("#0F1B35"))
+        dark_pal.setColor(QPalette.ColorRole.ButtonText, QColor("#E0F2FE"))
+        dark_pal.setColor(QPalette.ColorRole.Highlight, QColor("#0284C7"))
+        dark_pal.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
+        qapp.setPalette(dark_pal)
+        arrow_qss = self._ensure_spin_arrow_qss()
+        qapp.setStyleSheet(MIDNIGHT_BLUE_STYLESHEET + arrow_qss)
 
         self.settings: AppSettings = load_settings()
         self.reader = SerialReceiverReader()
@@ -179,7 +202,6 @@ class MainWindow(QMainWindow):
 
         self._cards: dict[int, ChannelCard] = {}
         self._nav_btns: list[AnimatedPillButton] = []
-        self._swatch_btns: list[tuple[str, QPushButton]] = []
 
         self._build_ui()
         self._build_tray()
@@ -217,6 +239,30 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self.port_combo.setCurrentIndex(idx)
                 self._connect_serial(silent_on_error=True)
+
+    @staticmethod
+    def _ensure_spin_arrow_qss() -> str:
+        """Render crisp Sky-Blue spinbox chevron PNGs into temp dir for readable QSpinBox arrows."""
+        tdir = Path(tempfile.gettempdir()) / "rc_bridge_v71_assets"
+        tdir.mkdir(parents=True, exist_ok=True)
+        up_path = tdir / "spin_up.png"
+        dn_path = tdir / "spin_dn.png"
+        for target, up in ((up_path, True), (dn_path, False)):
+            pm = QPixmap(10, 10)
+            pm.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            p.setPen(QPen(QColor("#7DD3FC"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            if up:
+                p.drawPolyline([QPointF(2.2, 6.5), QPointF(5.0, 3.2), QPointF(7.8, 6.5)])
+            else:
+                p.drawPolyline([QPointF(2.2, 3.5), QPointF(5.0, 6.8), QPointF(7.8, 3.5)])
+            p.end()
+            pm.save(str(target), "PNG")
+        return (
+            f"\nQSpinBox::up-arrow {{ image: url({up_path.as_posix()}); width: 9px; height: 9px; }}"
+            f"\nQSpinBox::down-arrow {{ image: url({dn_path.as_posix()}); width: 9px; height: 9px; }}\n"
+        )
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -531,32 +577,49 @@ class MainWindow(QMainWindow):
         self.insp_title.setStyleSheet("color: #7DD3FC; font-weight: 700; border: none;")
         insp.addWidget(self.insp_title)
 
-        self.insp_key_btn = AnimatedPillButton("Key: W", variant="active", radius=7.0)
+        self.insp_key_btn = AnimatedPillButton("Key", variant="active", radius=7.0)
         self.insp_key_btn.setFixedHeight(28)
-        self.insp_key_btn.setMinimumWidth(116)
+        self.insp_key_btn.setMinimumWidth(104)
         self.insp_key_btn.clicked.connect(self._rebind_current_selected)
 
         self.insp_mode_combo = QComboBox()
         self.insp_mode_combo.addItem("Hold", "hold")
         self.insp_mode_combo.addItem("Tap", "tap")
-        self.insp_mode_combo.setMinimumWidth(72)
+        self.insp_mode_combo.setMinimumWidth(68)
         self.insp_mode_combo.currentIndexChanged.connect(self._on_insp_edited)
 
-        self.insp_tap_spin = QSpinBox()
-        self.insp_tap_spin.setRange(15, 500)
-        self.insp_tap_spin.setSuffix(" ms")
-        self.insp_tap_spin.setMinimumWidth(74)
-        self.insp_tap_spin.valueChanged.connect(self._on_insp_edited)
+        self.insp_tap_delay_spin = QSpinBox()
+        self.insp_tap_delay_spin.setRange(15, 600000)
+        self.insp_tap_delay_spin.setSingleStep(50)
+        self.insp_tap_delay_spin.setPrefix("Delay ")
+        self.insp_tap_delay_spin.setSuffix(" ms")
+        self.insp_tap_delay_spin.setValue(1000)
+        self.insp_tap_delay_spin.setMinimumWidth(112)
+        self.insp_tap_delay_spin.setToolTip("Interval between repeated taps in ms (1000 ms = 1 sec)")
+        self.insp_tap_delay_spin.setVisible(False)
+        self.insp_tap_delay_spin.valueChanged.connect(self._on_insp_edited)
+
+        self.insp_tap_count_spin = QSpinBox()
+        self.insp_tap_count_spin.setRange(0, 9999)
+        self.insp_tap_count_spin.setSpecialValueText("∞ Loop")
+        self.insp_tap_count_spin.setSuffix("x Taps")
+        self.insp_tap_count_spin.setValue(0)
+        self.insp_tap_count_spin.setMinimumWidth(92)
+        self.insp_tap_count_spin.setToolTip(
+            "Tap count per entry: ∞ Loop (continuous repeat while active) or exact 1..9999 taps"
+        )
+        self.insp_tap_count_spin.setVisible(False)
+        self.insp_tap_count_spin.valueChanged.connect(self._on_insp_edited)
 
         self.insp_speed_spin = QSpinBox()
         self.insp_speed_spin.setRange(1, 60)
         self.insp_speed_spin.setPrefix("Max ")
-        self.insp_speed_spin.setMinimumWidth(80)
+        self.insp_speed_spin.setMinimumWidth(78)
         self.insp_speed_spin.setVisible(False)
         self.insp_speed_spin.valueChanged.connect(self._on_insp_edited)
 
         self.insp_curve_btn = AnimatedPillButton("∿ Curve Graph", variant="cyan", radius=8.0)
-        self.insp_curve_btn.setFixedSize(114, 29)
+        self.insp_curve_btn.setFixedSize(112, 29)
         self.insp_curve_btn.setToolTip("Open interactive Mouse Speed Curve Graph popup")
         self.insp_curve_btn.setVisible(False)
         self.insp_curve_btn.clicked.connect(self._open_curve_for_selected)
@@ -571,56 +634,42 @@ class MainWindow(QMainWindow):
         self.insp_min_spin.setRange(RC_MIN, RC_MAX - 10)
         self.insp_min_spin.setSingleStep(10)
         self.insp_min_spin.setPrefix("Min ")
-        self.insp_min_spin.setMinimumWidth(82)
+        self.insp_min_spin.setMinimumWidth(76)
         self.insp_min_spin.valueChanged.connect(self._on_insp_edited)
 
         self.insp_max_spin = QSpinBox()
         self.insp_max_spin.setRange(RC_MIN + 10, RC_MAX)
         self.insp_max_spin.setSingleStep(10)
         self.insp_max_spin.setPrefix("Max ")
-        self.insp_max_spin.setMinimumWidth(82)
+        self.insp_max_spin.setMinimumWidth(76)
         self.insp_max_spin.valueChanged.connect(self._on_insp_edited)
 
-        swatch_wrap = QWidget()
-        swatch_wrap.setStyleSheet("background: transparent;")
-        swatch_layout = QHBoxLayout(swatch_wrap)
-        swatch_layout.setContentsMargins(2, 0, 2, 0)
-        swatch_layout.setSpacing(4)
-        for hex_col in PALETTE_COLORS[:6]:
-            sbtn = QPushButton("")
-            sbtn.setFixedSize(16, 16)
-            sbtn.setCursor(Qt.CursorShape.PointingHandCursor)
-            sbtn.setStyleSheet(
-                f"QPushButton {{ background-color: {hex_col}; border: 1px solid #050914; border-radius: 8px; padding: 0; }}"
-            )
-            sbtn.clicked.connect(lambda _c=False, hc=hex_col: self._set_selected_color(hc))
-            self._swatch_btns.append((hex_col, sbtn))
-            swatch_layout.addWidget(sbtn)
+        self.insp_color_btn = AnimatedPillButton("Color", variant="secondary", radius=7.0, shimmer_on_hover=False)
+        self.insp_color_btn.setFixedSize(82, 28)
+        self.insp_color_btn.set_swatch_color("#38BDF8")
+        self.insp_color_btn.setToolTip("Choose any custom color from RGB/HSV Color Picker")
+        self.insp_color_btn.clicked.connect(self._open_color_picker_for_selected)
 
         self.insp_enabled_chk = QCheckBox("On")
         self.insp_enabled_chk.setStyleSheet("border: none;")
         self.insp_enabled_chk.toggled.connect(self._on_insp_edited)
 
-        self.insp_dup_btn = AnimatedPillButton("Dup", variant="secondary", radius=7.0, shimmer_on_hover=False)
-        self.insp_dup_btn.setFixedSize(50, 28)
-        self.insp_dup_btn.clicked.connect(self._duplicate_current_selected)
-
         self.insp_del_btn = AnimatedPillButton("Del", variant="danger", radius=7.0, shimmer_on_hover=False)
-        self.insp_del_btn.setFixedSize(50, 28)
+        self.insp_del_btn.setFixedSize(48, 28)
         self.insp_del_btn.clicked.connect(self._delete_current_selected)
 
         self._insp_controls = [
             self.insp_key_btn,
             self.insp_mode_combo,
-            self.insp_tap_spin,
+            self.insp_tap_delay_spin,
+            self.insp_tap_count_spin,
             self.insp_speed_spin,
             self.insp_curve_btn,
             self.insp_prop_chk,
             self.insp_min_spin,
             self.insp_max_spin,
-            swatch_wrap,
+            self.insp_color_btn,
             self.insp_enabled_chk,
-            self.insp_dup_btn,
             self.insp_del_btn,
         ]
         insp.addStretch(1)
@@ -1363,6 +1412,8 @@ class MainWindow(QMainWindow):
     def _on_binding_changed(self, cid: int, bid: str) -> None:
         self._selected_channel_id = cid
         self._selected_binding_id = bid
+        with self._engine_lock:
+            self.engine.reset_tap_state(bid)
         self._sync_inspector()
         self._mark_dirty()
 
@@ -1413,6 +1464,8 @@ class MainWindow(QMainWindow):
             max_val=b.max_val,
             mode=b.mode,
             tap_ms=b.tap_ms,
+            tap_delay_ms=b.tap_delay_ms,
+            tap_count=b.tap_count,
             mouse_speed=b.mouse_speed,
             mouse_proportional=b.mouse_proportional,
             mouse_curve=[list(pt) for pt in b.mouse_curve],
@@ -1448,37 +1501,34 @@ class MainWindow(QMainWindow):
             w.setEnabled(has_sel)
         if b is None:
             self.insp_title.setText("Select a pill to edit")
-            self.insp_mode_combo.setVisible(True)
-            self.insp_tap_spin.setVisible(True)
+            self.insp_key_btn.setText("Key")
+            self.insp_mode_combo.setVisible(False)
+            self.insp_tap_delay_spin.setVisible(False)
+            self.insp_tap_count_spin.setVisible(False)
             self.insp_speed_spin.setVisible(False)
             self.insp_curve_btn.setVisible(False)
             self.insp_prop_chk.setVisible(False)
-            for hc, sb in self._swatch_btns:
-                sb.setStyleSheet(
-                    f"QPushButton {{ background-color: {hc}; border: 1px solid #050914; border-radius: 8px; padding: 0; }}"
-                )
+            self.insp_color_btn.set_swatch_color(None)
             return
 
         spec = CHANNEL_SPECS[self._selected_channel_id - 1]
         is_mouse_move = is_mouse_move_action(b.key)
+        is_tap = (not is_mouse_move) and (b.mode == "tap")
         self.insp_title.setText(f"{spec.code}")
         self.insp_key_btn.setText(f"{b.key}")
-
-        for hc, sb in self._swatch_btns:
-            is_cur = hc.lower() == b.color.lower()
-            sb.setStyleSheet(
-                f"QPushButton {{ background-color: {hc}; border: {'2px solid #FFFFFF' if is_cur else '1px solid #050914'}; border-radius: 8px; padding: 0; }}"
-            )
+        self.insp_color_btn.set_swatch_color(b.color)
 
         self.insp_mode_combo.setVisible(not is_mouse_move)
-        self.insp_tap_spin.setVisible(not is_mouse_move)
+        self.insp_tap_delay_spin.setVisible(is_tap)
+        self.insp_tap_count_spin.setVisible(is_tap)
         self.insp_speed_spin.setVisible(is_mouse_move)
         self.insp_curve_btn.setVisible(is_mouse_move)
         self.insp_prop_chk.setVisible(is_mouse_move)
 
         widgets = (
             self.insp_mode_combo,
-            self.insp_tap_spin,
+            self.insp_tap_delay_spin,
+            self.insp_tap_count_spin,
             self.insp_speed_spin,
             self.insp_prop_chk,
             self.insp_min_spin,
@@ -1489,8 +1539,8 @@ class MainWindow(QMainWindow):
             w.blockSignals(True)
 
         self.insp_mode_combo.setCurrentIndex(0 if b.mode == "hold" else 1)
-        self.insp_tap_spin.setEnabled(b.mode == "tap")
-        self.insp_tap_spin.setValue(b.tap_ms)
+        self.insp_tap_delay_spin.setValue(b.tap_delay_ms)
+        self.insp_tap_count_spin.setValue(b.tap_count)
         self.insp_speed_spin.setValue(b.mouse_speed)
         self.insp_prop_chk.setChecked(b.mouse_proportional)
         self.insp_min_spin.setValue(b.min_val)
@@ -1505,8 +1555,10 @@ class MainWindow(QMainWindow):
             b = self._find_binding(self._selected_channel_id, self._selected_binding_id)
             if b is None:
                 return
+            old_tap_sig = (b.mode, b.tap_delay_ms, b.tap_count)
             b.mode = self.insp_mode_combo.currentData()
-            b.tap_ms = self.insp_tap_spin.value()
+            b.tap_delay_ms = self.insp_tap_delay_spin.value()
+            b.tap_count = self.insp_tap_count_spin.value()
             b.mouse_speed = self.insp_speed_spin.value()
             b.mouse_proportional = self.insp_prop_chk.isChecked()
             lo = self.insp_min_spin.value()
@@ -1515,7 +1567,12 @@ class MainWindow(QMainWindow):
             b.max_val = hi
             b.enabled = self.insp_enabled_chk.isChecked()
             b.normalized()
-        self.insp_tap_spin.setEnabled(b.mode == "tap")
+            if (b.mode, b.tap_delay_ms, b.tap_count) != old_tap_sig:
+                self.engine.reset_tap_state(b.id)
+
+        is_tap = (not is_mouse_move_action(b.key)) and (b.mode == "tap")
+        self.insp_tap_delay_spin.setVisible(is_tap)
+        self.insp_tap_count_spin.setVisible(is_tap)
         self._refresh_card(self._selected_channel_id)
         self._mark_dirty()
 
@@ -1523,18 +1580,17 @@ class MainWindow(QMainWindow):
         if self._selected_channel_id and self._selected_binding_id:
             self._on_binding_rebind(self._selected_channel_id, self._selected_binding_id)
 
-    def _set_selected_color(self, hex_col: str) -> None:
+    def _open_color_picker_for_selected(self) -> None:
         b = self._find_binding(self._selected_channel_id, self._selected_binding_id)
-        if b is None:
+        if b is None or self._selected_channel_id is None:
             return
-        b.color = hex_col
-        self._refresh_card(self._selected_channel_id)
-        self._sync_inspector()
-        self._mark_dirty()
-
-    def _duplicate_current_selected(self) -> None:
-        if self._selected_channel_id and self._selected_binding_id:
-            self._on_duplicate_binding(self._selected_channel_id, self._selected_binding_id)
+        spec = CHANNEL_SPECS[self._selected_channel_id - 1]
+        dlg = ColorPickerDialog(b.color, f"{spec.code} · {b.key}", parent=self)
+        if dlg.exec() == ColorPickerDialog.DialogCode.Accepted:
+            b.color = dlg.selected_hex
+            self.insp_color_btn.set_swatch_color(b.color)
+            self._refresh_card(self._selected_channel_id)
+            self._mark_dirty()
 
     def _delete_current_selected(self) -> None:
         if self._selected_channel_id and self._selected_binding_id:

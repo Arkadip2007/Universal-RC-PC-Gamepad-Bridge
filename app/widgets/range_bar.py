@@ -261,9 +261,18 @@ class ChannelRangeCanvas(QWidget):
             )
             b = pill.binding
             status = "ACTIVE" if b.id in self._active_ids else ("OFF" if not b.enabled else "Idle")
-            extra = "\nRight-click -> Edit Speed Curve Graph..." if is_mouse_move_action(b.key) else ""
+            if is_mouse_move_action(b.key):
+                mode_info = "MOUSE CURVE"
+                extra = "\nRight-click -> Edit Speed Curve Graph..."
+            elif b.mode == "tap":
+                rep = "Loop ∞" if b.tap_count == 0 else f"{b.tap_count}x"
+                mode_info = f"TAP ({rep} @ {b.tap_delay_ms} ms)"
+                extra = ""
+            else:
+                mode_info = "HOLD"
+                extra = ""
             self.setToolTip(
-                f"Action: {b.key}  |  Range: {b.min_val}–{b.max_val}  |  Mode: {b.mode.upper()}  |  {status}\n"
+                f"Action: {b.key}  |  Range: {b.min_val}–{b.max_val}  |  Mode: {mode_info}  |  {status}\n"
                 f"Drag edges to resize • Drag body to slide • Double-click to rebind{extra}"
             )
         else:
@@ -284,11 +293,13 @@ class ChannelRangeCanvas(QWidget):
         menu = QMenu(self)
         act_key = menu.addAction(f"Change Binding ({binding.key})...")
         act_curve = None
+        act_mode = None
         if is_mouse_move_action(binding.key):
             act_curve = menu.addAction("Edit Speed Curve Graph...")
-        act_mode = menu.addAction(
-            "Switch to Tap (Pulse)" if binding.mode == "hold" else "Switch to Hold"
-        )
+        else:
+            act_mode = menu.addAction(
+                "Switch to Tap (Repeat / Burst)" if binding.mode == "hold" else "Switch to Hold"
+            )
         act_toggle = menu.addAction("Disable" if binding.enabled else "Enable")
         act_dup = menu.addAction("Duplicate Range")
         menu.addSeparator()
@@ -299,7 +310,7 @@ class ChannelRangeCanvas(QWidget):
             self.bindingDoubleClicked.emit(self.spec.channel_id, binding.id)
         elif act_curve is not None and chosen == act_curve:
             self.bindingCurveRequested.emit(self.spec.channel_id, binding.id)
-        elif chosen == act_mode:
+        elif act_mode is not None and chosen == act_mode:
             binding.mode = "tap" if binding.mode == "hold" else "hold"
             self.bindingChanged.emit(self.spec.channel_id, binding.id)
             self.update()
@@ -428,7 +439,8 @@ class ChannelRangeCanvas(QWidget):
             if is_mouse_move_action(b.key):
                 badge = f"{b.key} ∿"
             elif b.mode == "tap":
-                badge = f"{b.key} · TAP"
+                rep_lbl = "TAP ∞" if b.tap_count == 0 else f"{b.tap_count}x TAP"
+                badge = f"{b.key} · {rep_lbl}"
             else:
                 badge = f"{b.key}"
 
