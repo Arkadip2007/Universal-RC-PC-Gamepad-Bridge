@@ -1,6 +1,6 @@
 """
 ==============================================================================
-RC Receiver to Windows Keyboard & Mouse Bridge
+RC Receiver to Windows Keyboard & Mouse Bridge (Game-Ready)
 ==============================================================================
 Author: ARKADIP | Co-developed with Antigravity
 Hardware: Arduino Nano / Uno running RC Receiver Firmware
@@ -8,9 +8,9 @@ Input Serial Stream Format:
   [RCV] T:1000 | Y:1500 | P:1500 | R:1500 | CH5:0 | CH6:0 | CH7:0
 
 Controls:
-  - Left Stick Vertical   (Throttle) : W (Up) / S (Down) with Dynamic Repeat
-  - Left Stick Horizontal (Yaw)      : A (Left) / D (Right) with Dynamic Repeat
-  - Right Stick           (Pitch/Roll): Smooth Analog Mouse Movement
+  - Left Stick Vertical   (Throttle) : W (Up) / S (Down) [Continuous Hold for Games]
+  - Left Stick Horizontal (Yaw)      : A (Left) / D (Right) [Continuous Hold for Games]
+  - Right Stick           (Pitch/Roll): Smooth Analog Mouse Movement (Expo Taper)
   - SW1 (CH5)                        : Left Mouse Click (Click & Drag)
   - SW2 (CH6)                        : Right Mouse Click
 ==============================================================================
@@ -47,6 +47,14 @@ TELEMETRY_REGEX = re.compile(
     r'CH6:(?P<ch6>\d+)\s*\|\s*'
     r'CH7:(?P<ch7>\d+)'
 )
+
+
+def is_running_as_admin():
+    """Checks whether the script is currently running with Administrator privileges."""
+    try:
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+    except Exception:
+        return False
 
 
 def get_available_ports():
@@ -136,71 +144,85 @@ def prompt_select_port(preselected_port=None):
             print("[!] Invalid input. Try again.")
 
 
-class KeyRepeatManager:
+class KeyHoldManager:
     """
-    Handles key typing with dynamic repeat rate based on stick deflection.
-    - Tap: single keypress immediately
-    - Hold: repeats continuously
-    - Deeper stick deflection: faster typing speed (wwwwww...)
+    Maintains a continuous HELD DOWN key state for game engines (DirectX/DirectInput),
+    while also sending periodic pulse events for text editors (Notepad).
+    
+    CRITICAL FOR GAMES:
+    A game character only moves forward when keyDown is held down continuously
+    and NOT released until the stick returns to center!
     """
     def __init__(self, key, min_interval=0.035, max_interval=0.35, expo=1.6):
         self.key = key
         self.min_interval = min_interval
         self.max_interval = max_interval
         self.expo = expo
-        self.is_active = False
-        self.last_press_time = 0.0
+        self.is_held = False
+        self.last_pulse_time = 0.0
 
     def update(self, intensity, now):
         """
         intensity: float from 0.0 (inside deadzone) to 1.0 (full deflection)
         """
+        # If stick is centered (inside deadzone) -> release key immediately
         if intensity <= 0.0:
-            self.is_active = False
+            if self.is_held:
+                try:
+                    pydirectinput.keyUp(self.key)
+                except Exception:
+                    pass
+                self.is_held = False
             return False
 
-        # First trigger when exiting deadzone
-        if not self.is_active:
+        # First trigger when exiting deadzone: press key down and KEEP IT DOWN
+        if not self.is_held:
             try:
-                pydirectinput.press(self.key)
+                pydirectinput.keyDown(self.key)
             except Exception:
                 pass
-            self.is_active = True
-            self.last_press_time = now
+            self.is_held = True
+            self.last_pulse_time = now
             return True
 
-        # Calculate repeat interval using exponential taper
+        # While held down, re-pulse keyDown periodically to satisfy Notepad/text typing
+        # Notice: keyUp is NEVER called here, so the game sees the key as continuously pressed!
         tapered = intensity ** self.expo
         interval = self.max_interval - (self.max_interval - self.min_interval) * tapered
 
-        if now - self.last_press_time >= interval:
+        if now - self.last_pulse_time >= interval:
             try:
-                pydirectinput.press(self.key)
+                pydirectinput.keyDown(self.key)
             except Exception:
                 pass
-            self.last_press_time = now
-            return True
+            self.last_pulse_time = now
 
-        return False
+        return True
+
+    def release(self):
+        """Releases the key if currently held."""
+        if self.is_held:
+            try:
+                pydirectinput.keyUp(self.key)
+            except Exception:
+                pass
+            self.is_held = False
 
 
 class KeyboardWASDController:
     """
-    Maps Left Stick (Throttle & Yaw) to W, S, A, D with dynamic repeat rate.
+    Maps Left Stick (Throttle & Yaw) to W, S, A, D with continuous game hold
+    and dynamic repeat rate for typing.
     """
     def __init__(self, center=1500, deadzone=60):
         self.center = center
         self.deadzone = deadzone
-        self.key_w = KeyRepeatManager('w')
-        self.key_s = KeyRepeatManager('s')
-        self.key_a = KeyRepeatManager('a')
-        self.key_d = KeyRepeatManager('d')
+        self.key_w = KeyHoldManager('w')
+        self.key_s = KeyHoldManager('s')
+        self.key_a = KeyHoldManager('a')
+        self.key_d = KeyHoldManager('d')
 
     def _calc_intensity(self, val, target_up):
-        """
-        target_up = True for value > center (W or D)
-        target_up = False for value < center (S or A)
-        """
         diff = (val - self.center) if target_up else (self.center - val)
         if diff <= self.deadzone:
             return 0.0
@@ -216,10 +238,11 @@ class KeyboardWASDController:
         int_d = self._calc_intensity(yaw, target_up=True)
         int_a = self._calc_intensity(yaw, target_up=False)
 
-        fired_w = self.key_w.update(int_w, now)
-        fired_s = self.key_s.update(int_s, now)
-        fired_a = self.key_a.update(int_a, now)
-        fired_d = self.key_d.update(int_d, now)
+        # Update each direction
+        self.key_w.update(int_w, now)
+        self.key_s.update(int_s, now)
+        self.key_a.update(int_a, now)
+        self.key_d.update(int_d, now)
 
         active = []
         if int_w > 0: active.append(f"W({int_w*100:.0f}%)")
@@ -228,13 +251,19 @@ class KeyboardWASDController:
         if int_d > 0: active.append(f"D({int_d*100:.0f}%)")
         return " ".join(active) if active else "None"
 
+    def release_all(self):
+        self.key_w.release()
+        self.key_s.release()
+        self.key_a.release()
+        self.key_d.release()
+
 
 class MouseController:
     """
     Maps Right Stick (Pitch & Roll) to smooth analog mouse movement with
     exponential curve tapering to tame sensitive/cheap joysticks.
     """
-    def __init__(self, center=1500, deadzone=50, max_speed=26.0, expo=2.4):
+    def __init__(self, center=1500, deadzone=50, max_speed=10.0, expo=2.5):
         self.center = center
         self.deadzone = deadzone
         self.max_speed = max_speed
@@ -251,7 +280,7 @@ class MouseController:
         sign = 1.0 if diff > 0 else -1.0
         ratio = (abs(diff) - self.deadzone) / (500.0 - self.deadzone)
         ratio = max(0.0, min(1.0, ratio))
-        # Exponential taper curve (soft around center, responsive at full deflection)
+        # Exponential taper curve
         tapered = ratio ** self.expo
         return sign * tapered * self.max_speed
 
@@ -260,7 +289,6 @@ class MouseController:
         speed_x = self._calc_speed(roll)
 
         # Pitch (P): Vertical movement (Up is +, Down is -)
-        # In Windows coordinates, Up is negative Y (-dy)
         speed_y = self._calc_speed(pitch)
         if not invert_y:
             speed_y = -speed_y
@@ -308,8 +336,8 @@ def main():
     parser = argparse.ArgumentParser(description="RC Receiver to Windows Keyboard & Mouse Bridge")
     parser.add_argument("--port", type=str, default=None, help="COM Port (e.g. COM5)")
     parser.add_argument("--baud", type=int, default=115200, help="Baud rate (default: 115200)")
-    parser.add_argument("--mouse-speed", type=float, default=26.0, help="Max mouse speed (default: 26.0)")
-    parser.add_argument("--expo", type=float, default=2.4, help="Exponential curve taper (default: 2.4)")
+    parser.add_argument("--mouse-speed", type=float, default=10.0, help="Max mouse speed (default: 10.0)")
+    parser.add_argument("--expo", type=float, default=2.5, help="Exponential curve taper (default: 2.5)")
     parser.add_argument("--deadzone", type=int, default=50, help="Joystick center deadzone (default: 50)")
     parser.add_argument("--invert-mouse-y", action="store_true", help="Invert mouse Y axis")
     args = parser.parse_args()
@@ -321,8 +349,19 @@ def main():
     print("      UNIVERSAL RC RECEIVER -> KEYBOARD & MOUSE BRIDGE")
     print("                                                       \033[90mby ARKADIP\033[0m")
     print("=" * 65)
+
+    admin_status = is_running_as_admin()
+    if admin_status:
+        print(" [✓] Running with Administrator Privileges (Full Game Access)")
+    else:
+        print(" [!] WARNING: NOT running as Administrator!")
+        print("     Most PC games (Steam, full-screen, anti-cheat) ignore inputs")
+        print("     unless this script is run as Administrator!")
+        print("     -> Right-click 'run_gamepad.bat' and select 'Run as administrator'.")
+
+    print("=" * 65)
     print(" Controls:")
-    print("   * Left Stick  : W, S, A, D (Hold to repeat, dynamic speed)")
+    print("   * Left Stick  : W, S, A, D (Continuous Hold for Games & Repeat for Typing)")
     print("   * Right Stick : Mouse Cursor Movement (Smooth Expo Curve)")
     print("   * SW1 (CH5)   : Mouse Left Click (Click / Drag)")
     print("   * SW2 (CH6)   : Mouse Right Click")
@@ -348,7 +387,7 @@ def main():
         sys.exit(1)
 
     print("\n[*] Telemetry stream active.")
-    print("    [Tip] Open Notepad or any app to test typing and mouse movement.")
+    print("    [Tip] In game, click inside the game window to give it focus.")
     print("    [Tip] Press Ctrl + C to exit safely.\n")
 
     packet_count = 0
@@ -383,7 +422,7 @@ def main():
 
             now = time.time()
 
-            # Update Keyboard (WASD) with dynamic repeat
+            # Update Keyboard (WASD) with game-ready continuous hold
             active_keys = keyboard_ctrl.update(t, y, now)
 
             # Update Mouse Movement & Clicks
@@ -413,12 +452,13 @@ def main():
     except KeyboardInterrupt:
         print("\n\n[*] Stopped by user.")
     finally:
+        keyboard_ctrl.release_all()
         mouse_ctrl.release_buttons()
         try:
             ser.close()
         except Exception:
             pass
-        print("[✓] Clean exit: Serial port closed.")
+        print("[✓] Clean exit: All keys/buttons released, Serial port closed.")
 
 
 if __name__ == "__main__":
