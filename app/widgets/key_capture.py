@@ -9,12 +9,12 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from app.input_win32 import COMMON_KEY_CHOICES, normalize_key_spec
+from app.widgets.animated_button import AnimatedPillButton
 
 _QT_KEY_MAP: dict[int, str] = {
     Qt.Key.Key_Space: "Space",
@@ -62,11 +62,9 @@ for _d in range(10):
 
 
 def qt_event_to_key_spec(ev: QKeyEvent) -> str | None:
-    """Convert a QKeyEvent (including optional modifiers) to a normalized key spec."""
     key = ev.key()
     if key == Qt.Key.Key_unknown:
         return None
-
     base = _QT_KEY_MAP.get(key)
     if base is None:
         return None
@@ -88,15 +86,15 @@ def qt_event_to_key_spec(ev: QKeyEvent) -> str | None:
 
 
 class KeyCaptureDialog(QDialog):
-    """Carbon-Copper modal dialog capturing keyboard keys or mouse actions."""
+    """Deep-Blue animated modal dialog capturing keyboard keys or mouse actions."""
 
     def __init__(self, current_key: str = "W", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Bind Keyboard Key or Mouse Action")
         self.setModal(True)
-        self.setMinimumWidth(530)
+        self.setMinimumWidth(540)
         self.selected_key = normalize_key_spec(current_key)
-        self.setStyleSheet("QDialog { background-color: #12141B; color: #F1F5F9; }")
+        self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 20, 22, 20)
@@ -114,10 +112,10 @@ class KeyCaptureDialog(QDialog):
         self.capture_box.setStyleSheet(
             """
             QLabel {
-                background-color: #0B0C10;
-                border: 2px solid #FF6B2C;
+                background-color: #050914;
+                border: 2px solid #38BDF8;
                 border-radius: 14px;
-                color: #FFA66B;
+                color: #7DD3FC;
                 font-size: 24px;
                 font-weight: 800;
                 letter-spacing: 0.6px;
@@ -126,8 +124,8 @@ class KeyCaptureDialog(QDialog):
         )
         layout.addWidget(self.capture_box)
 
-        move_hdr = QLabel("MOUSE MOVEMENT (AIM / CAMERA / CURSOR)")
-        move_hdr.setStyleSheet("font-size: 10px; font-weight: 800; color: #A78BFA; letter-spacing: 0.8px;")
+        move_hdr = QLabel("MOUSE MOVEMENT (SUPPORTS CUSTOM SPEED CURVE GRAPH)")
+        move_hdr.setStyleSheet("font-size: 10px; font-weight: 800; color: #22D3EE; letter-spacing: 0.8px;")
         layout.addWidget(move_hdr)
 
         move_row = QHBoxLayout()
@@ -138,27 +136,14 @@ class KeyCaptureDialog(QDialog):
             ("← Move Left", "Mouse Move Left"),
             ("→ Move Right", "Mouse Move Right"),
         ):
-            btn = QPushButton(label)
+            btn = AnimatedPillButton(label, variant="cyan", radius=8.0)
+            btn.setFixedHeight(32)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setStyleSheet(
-                """
-                QPushButton {
-                    background-color: #211936;
-                    border: 1px solid #7C3AED;
-                    border-radius: 8px;
-                    padding: 8px 10px;
-                    color: #DDD6FE;
-                    font-size: 11px;
-                    font-weight: 700;
-                }
-                QPushButton:hover { background-color: #4C1D95; border-color: #A78BFA; color: #FFFFFF; }
-                """
-            )
             btn.clicked.connect(lambda _chk=False, k=val: self._set_key(k))
             move_row.addWidget(btn)
         layout.addLayout(move_row)
 
-        click_hdr = QLabel("MOUSE CLICKS & WHEEL")
+        click_hdr = QLabel("MOUSE CLICKS & SCROLL")
         click_hdr.setStyleSheet("font-size: 10px; font-weight: 800; color: #94A3B8; letter-spacing: 0.8px;")
         layout.addWidget(click_hdr)
 
@@ -171,21 +156,9 @@ class KeyCaptureDialog(QDialog):
             ("Scroll Up", "Mouse Scroll Up"),
             ("Scroll Down", "Mouse Scroll Down"),
         ):
-            btn = QPushButton(label)
+            btn = AnimatedPillButton(label, variant="secondary", radius=8.0)
+            btn.setFixedHeight(30)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setStyleSheet(
-                """
-                QPushButton {
-                    background-color: #1B1E28;
-                    border: 1px solid #2A2E3D;
-                    border-radius: 8px;
-                    padding: 7px 8px;
-                    color: #CBD5E1;
-                    font-size: 11px;
-                }
-                QPushButton:hover { border-color: #FF6B2C; color: #FFFFFF; }
-                """
-            )
             btn.clicked.connect(lambda _chk=False, k=val: self._set_key(k))
             click_row.addWidget(btn)
         layout.addLayout(click_row)
@@ -193,21 +166,9 @@ class KeyCaptureDialog(QDialog):
         key_row = QHBoxLayout()
         key_row.setSpacing(6)
         for label in ("Space", "Shift", "Ctrl", "Alt", "Tab", "Enter"):
-            btn = QPushButton(label)
+            btn = AnimatedPillButton(label, variant="secondary", radius=8.0)
+            btn.setFixedHeight(28)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.setStyleSheet(
-                """
-                QPushButton {
-                    background-color: #181A22;
-                    border: 1px solid #2A2E3D;
-                    border-radius: 8px;
-                    padding: 6px 10px;
-                    color: #E2E8F0;
-                    font-weight: 700;
-                }
-                QPushButton:hover { border-color: #FF8F40; color: #FFFFFF; }
-                """
-            )
             btn.clicked.connect(lambda _chk=False, k=label: self._set_key(k))
             key_row.addWidget(btn)
         layout.addLayout(key_row)
@@ -228,26 +189,16 @@ class KeyCaptureDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch(1)
-        cancel_btn = QPushButton("Cancel")
+        cancel_btn = AnimatedPillButton("Cancel", variant="secondary", radius=8.0)
+        cancel_btn.setFixedSize(96, 34)
         cancel_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        cancel_btn.setStyleSheet("padding: 8px 16px; border-radius: 8px;")
         cancel_btn.clicked.connect(self.reject)
-        ok_btn = QPushButton("Apply Binding")
+
+        ok_btn = AnimatedPillButton("Apply Binding", variant="primary", radius=8.0)
+        ok_btn.setFixedSize(130, 34)
         ok_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        ok_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #FF6B2C;
-                color: #FFFFFF;
-                border: none;
-                font-weight: 800;
-                border-radius: 8px;
-                padding: 8px 20px;
-            }
-            QPushButton:hover { background-color: #FF824D; }
-            """
-        )
         ok_btn.clicked.connect(self.accept)
+
         btn_row.addWidget(cancel_btn)
         btn_row.addWidget(ok_btn)
         layout.addLayout(btn_row)
@@ -259,7 +210,6 @@ class KeyCaptureDialog(QDialog):
         self.capture_box.setText(self.selected_key)
 
     def event(self, ev: QEvent) -> bool:
-        """Intercept Tab and all key presses before Qt focus navigation consumes them."""
         if ev.type() == QEvent.Type.KeyPress and isinstance(ev, QKeyEvent):
             spec = qt_event_to_key_spec(ev)
             if spec:

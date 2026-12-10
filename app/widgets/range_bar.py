@@ -1,4 +1,4 @@
-"""Capsule-style multi-lane 1000-2000 range slider canvas and Obsidian channel card."""
+"""Sky-Blue multi-lane 1000-2000 capsule range slider canvas and animated channel card."""
 
 from __future__ import annotations
 
@@ -21,13 +21,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QPushButton,
     QSizePolicy,
     QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
+from app.input_win32 import is_mouse_move_action
 from app.mapper import pack_binding_lanes
 from app.models import (
     PALETTE_COLORS,
@@ -38,6 +38,7 @@ from app.models import (
     ChannelMeta,
     RangeBinding,
 )
+from app.widgets.animated_button import AnimatedPillButton
 
 DragMode = Literal["none", "left", "right", "move"]
 
@@ -50,13 +51,14 @@ class _PlacedPill:
 
 
 class ChannelRangeCanvas(QWidget):
-    """Carbon-Obsidian custom QPainter canvas with capsule range pills & triangular pointer."""
+    """Deep-Blue custom QPainter canvas with glowing Sky-Blue capsule pills."""
 
     bindingSelected = Signal(int, str)
     bindingChanged = Signal(int, str)
     bindingDoubleClicked = Signal(int, str)
     bindingDeleteRequested = Signal(int, str)
     bindingDuplicateRequested = Signal(int, str)
+    bindingCurveRequested = Signal(int, str)
 
     LEFT_PAD = 18.0
     RIGHT_PAD = 18.0
@@ -100,7 +102,6 @@ class ChannelRangeCanvas(QWidget):
         selected_id: str | None,
         active_ids: set[str],
     ) -> None:
-        """Refresh widget state and repack lanes."""
         self._config = config
         self._live_value = live_value
         self._selected_id = selected_id
@@ -109,7 +110,6 @@ class ChannelRangeCanvas(QWidget):
         self.update()
 
     def set_live_state(self, live_value: int, active_ids: set[str], selected_id: str | None) -> None:
-        """Fast-path update for live needle & glow without redundant repaints."""
         local_active = self._channel_active_set(active_ids)
         changed = (
             self._live_value != live_value
@@ -261,9 +261,10 @@ class ChannelRangeCanvas(QWidget):
             )
             b = pill.binding
             status = "ACTIVE" if b.id in self._active_ids else ("OFF" if not b.enabled else "Idle")
+            extra = "\nRight-click -> Edit Speed Curve Graph..." if is_mouse_move_action(b.key) else ""
             self.setToolTip(
                 f"Action: {b.key}  |  Range: {b.min_val}–{b.max_val}  |  Mode: {b.mode.upper()}  |  {status}\n"
-                "Drag capsule edges to resize • Drag body to slide • Double-click to rebind"
+                f"Drag edges to resize • Drag body to slide • Double-click to rebind{extra}"
             )
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -282,6 +283,9 @@ class ChannelRangeCanvas(QWidget):
     def _show_context_menu(self, global_pos, binding: RangeBinding) -> None:
         menu = QMenu(self)
         act_key = menu.addAction(f"Change Binding ({binding.key})...")
+        act_curve = None
+        if is_mouse_move_action(binding.key):
+            act_curve = menu.addAction("Edit Speed Curve Graph...")
         act_mode = menu.addAction(
             "Switch to Tap (Pulse)" if binding.mode == "hold" else "Switch to Hold"
         )
@@ -293,6 +297,8 @@ class ChannelRangeCanvas(QWidget):
         chosen = menu.exec(global_pos)
         if chosen == act_key:
             self.bindingDoubleClicked.emit(self.spec.channel_id, binding.id)
+        elif act_curve is not None and chosen == act_curve:
+            self.bindingCurveRequested.emit(self.spec.channel_id, binding.id)
         elif chosen == act_mode:
             binding.mode = "tap" if binding.mode == "hold" else "hold"
             self.bindingChanged.emit(self.spec.channel_id, binding.id)
@@ -314,64 +320,63 @@ class ChannelRangeCanvas(QWidget):
         width = self._track_width()
         ch_enabled = self._config.enabled if self._config else True
 
-        # 1. Precision ruler scale (1000..2000)
+        # 1. Precision Ocean-Blue Scale (1000..2000)
         tick_font = QFont("Consolas", 8)
         p.setFont(tick_font)
         for val in (1000, 1250, 1500, 1750, 2000):
             x = self._val_to_x(val)
             is_center = val == 1500
             is_major = val in (1000, 1500, 2000)
-            pen_col = "#FF8F40" if is_center else ("#475569" if is_major else "#2A2E3D")
+            pen_col = "#38BDF8" if is_center else ("#3B82F6" if is_major else "#1B2D4F")
             p.setPen(QPen(QColor(pen_col), 1.4 if is_center else 1.0))
             p.drawLine(QPointF(x, self.TRACK_TOP - 3), QPointF(x, self.TRACK_TOP + self.TRACK_HEIGHT + 3))
-            p.setPen(QColor("#FFA66B" if is_center else ("#94A3B8" if is_major else "#52586B")))
+            p.setPen(QColor("#7DD3FC" if is_center else ("#93C5FD" if is_major else "#475569")))
             label = str(val)
             fm = QFontMetrics(tick_font)
             tw = fm.horizontalAdvance(label)
             tx = max(2.0, min(self.width() - tw - 2.0, x - tw * 0.5))
             p.drawText(QPointF(tx, 11.0), label)
 
-        # 2. Recessed Graphite Track
+        # 2. Recessed Deep-Blue Track
         groove = QRectF(left, self.TRACK_TOP, width, self.TRACK_HEIGHT)
-        p.setPen(QPen(QColor("#2A2E3D"), 1.0))
-        p.setBrush(QColor("#0B0C10"))
+        p.setPen(QPen(QColor("#1B2D4F"), 1.0))
+        p.setBrush(QColor("#050914"))
         p.drawRoundedRect(groove, 6.0, 6.0)
 
         if self.spec.kind == "switch_2pos":
-            p.setBrush(QColor("#33384A"))
+            p.setBrush(QColor("#1E3A5F"))
             p.setPen(Qt.PenStyle.NoPen)
             for dv in (1000, 2000):
                 p.drawEllipse(QPointF(self._val_to_x(dv), self.TRACK_TOP + self.TRACK_HEIGHT * 0.5), 3.0, 3.0)
 
-        # Active Copper/Violet signal bar
+        # Active Sky-Blue / Cyan signal bar
         live_x = self._val_to_x(self._live_value)
         if ch_enabled:
             if self.spec.kind == "stick_center":
                 cx = self._val_to_x(RC_CENTER)
                 fill_x = min(cx, live_x)
                 fill_w = max(2.0, abs(live_x - cx))
-                fill_color = QColor("#FF6B2C" if abs(self._live_value - RC_CENTER) > 8 else "#8B5CF6")
+                fill_color = QColor("#38BDF8" if abs(self._live_value - RC_CENTER) > 8 else "#3B82F6")
             else:
                 fill_x = left
                 fill_w = max(2.0, live_x - left)
-                fill_color = QColor("#06B6D4" if self._live_value >= 1500 else "#33384A")
-            fill_color.setAlpha(175)
+                fill_color = QColor("#22D3EE" if self._live_value >= 1500 else "#1E3A5F")
+            fill_color.setAlpha(185)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(fill_color)
             p.drawRoundedRect(QRectF(fill_x, self.TRACK_TOP + 2.5, fill_w, self.TRACK_HEIGHT - 5), 3.5, 3.5)
 
-        # 3. Empty hint
         if not self._placed:
-            p.setPen(QColor("#52586B"))
+            p.setPen(QColor("#475569"))
             p.setFont(QFont("Segoe UI", 9))
             empty_rect = QRectF(left, self.LANES_TOP, width, self.LANE_HEIGHT)
             p.drawText(
                 empty_rect,
                 Qt.AlignmentFlag.AlignCenter,
-                "No ranges mapped — click '+ Bind' on the right to map a key or mouse action",
+                "No ranges mapped — click '+ Bind' on the right to bind a key or mouse curve",
             )
 
-        # 4. Capsule Range Pills
+        # 4. Glowing Capsule Range Pills
         pill_font = QFont("Segoe UI", 9, QFont.Weight.Bold)
         sub_font = QFont("Consolas", 8)
         for placed in self._placed:
@@ -384,13 +389,20 @@ class ChannelRangeCanvas(QWidget):
             fill = QColor(accent)
             if not b.enabled or not ch_enabled:
                 fill.setAlpha(24)
-                border = QColor("#3A3F52")
+                border = QColor("#1E3A5F")
             elif is_live:
-                fill.setAlpha(185)
-                border = QColor("#FFFFFF") if is_sel else accent.lighter(140)
+                fill.setAlpha(190)
+                border = QColor("#FFFFFF") if is_sel else accent.lighter(145)
             else:
-                fill.setAlpha(55)
-                border = QColor("#FFF7ED") if is_sel else accent
+                fill.setAlpha(60)
+                border = QColor("#E0F2FE") if is_sel else accent
+
+            if is_live and ch_enabled:
+                glow = QColor(accent)
+                glow.setAlpha(75)
+                p.setPen(QPen(glow, 4.5))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r, 12.0, 12.0)
 
             pen = QPen(border, 2.3 if is_sel else 1.4)
             if not b.enabled:
@@ -399,22 +411,27 @@ class ChannelRangeCanvas(QWidget):
             p.setBrush(fill)
             p.drawRoundedRect(r, 12.0, 12.0)
 
-            # Circular grip dots on capsule ends (distinct from vertical bars)
             if r.width() >= 26.0:
-                dot_col = QColor("#FFFFFF" if is_live else "#CBD5E1")
-                dot_col.setAlpha(180 if is_sel else 110)
+                dot_col = QColor("#FFFFFF" if is_live else "#BAE6FD")
+                dot_col.setAlpha(185 if is_sel else 115)
                 p.setBrush(dot_col)
                 p.setPen(Qt.PenStyle.NoPen)
                 for gx in (r.left() + 6.5, r.right() - 6.5):
                     for gy in (r.center().y() - 3.5, r.center().y() + 3.5):
                         p.drawEllipse(QPointF(gx, gy), 1.6, 1.6)
 
-            text_color = QColor("#FFFFFF" if (is_live or is_sel) else "#E2E8F0")
+            text_color = QColor("#FFFFFF" if (is_live or is_sel) else "#E0F2FE")
             if not b.enabled or not ch_enabled:
-                text_color = QColor("#64748B")
+                text_color = QColor("#475569")
             p.setPen(text_color)
 
-            badge = f"{b.key}" if b.mode == "hold" else f"{b.key} · TAP"
+            if is_mouse_move_action(b.key):
+                badge = f"{b.key} ∿"
+            elif b.mode == "tap":
+                badge = f"{b.key} · TAP"
+            else:
+                badge = f"{b.key}"
+
             p.setFont(pill_font)
             fm_key = QFontMetrics(pill_font)
             key_w = fm_key.horizontalAdvance(badge)
@@ -428,16 +445,16 @@ class ChannelRangeCanvas(QWidget):
                 p.setFont(pill_font)
                 p.drawText(inner, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, badge)
                 p.setFont(sub_font)
-                p.setPen(QColor("#F8FAFC" if is_live else "#94A3B8"))
+                p.setPen(QColor("#F8FAFC" if is_live else "#93C5FD"))
                 p.drawText(inner, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, range_txt)
             elif inner.width() >= 14:
                 p.setFont(pill_font)
                 elided = fm_key.elidedText(badge, Qt.TextElideMode.ElideRight, int(inner.width()))
                 p.drawText(inner, Qt.AlignmentFlag.AlignCenter, elided)
 
-        # 5. Live Copper-Amber Needle + Triangular Pointer
+        # 5. Live Ice-Cyan Needle + Triangular Pointer
         needle_bottom = self.LANES_TOP + self._num_lanes * self.LANE_HEIGHT + max(0, self._num_lanes - 1) * self.LANE_GAP
-        needle_col = QColor("#FF8F40" if ch_enabled else "#52586B")
+        needle_col = QColor("#22D3EE" if ch_enabled else "#475569")
         p.setPen(QPen(needle_col, 2.0))
         p.drawLine(QPointF(live_x, self.TRACK_TOP + 2), QPointF(live_x, needle_bottom))
 
@@ -453,7 +470,7 @@ class ChannelRangeCanvas(QWidget):
 
 
 class ChannelCard(QFrame):
-    """Carbon-Obsidian channel row with color accent stripe, capsule canvas, and Bind controls."""
+    """Deep-Blue channel row with animated buttons and glowing Sky-Blue accent stripe."""
 
     addRequested = Signal(int)
     removeRequested = Signal(int)
@@ -464,22 +481,21 @@ class ChannelCard(QFrame):
         self.spec = spec
         self._collapsed = False
 
-        # Distinct per-group accent colors: Left Stick = Copper, Right Stick = Violet, Aux = Cyan
         if spec.channel_id in (1, 2):
-            accent_hex = "#FF6B2C"
+            accent_hex = "#38BDF8"  # Sky Blue
         elif spec.channel_id in (3, 4):
-            accent_hex = "#8B5CF6"
+            accent_hex = "#22D3EE"  # Ice Cyan
         else:
-            accent_hex = "#06B6D4"
+            accent_hex = "#60A5FA"  # Cobalt Azure
 
         self.setObjectName("ChannelCard")
         self.setStyleSheet(
             f"""
             QFrame#ChannelCard {{
-                background-color: #15171E;
-                border: 1px solid #262A38;
+                background-color: #0E182E;
+                border: 1px solid #1B2D4F;
                 border-left: 4px solid {accent_hex};
-                border-radius: 10px;
+                border-radius: 12px;
             }}
             """
         )
@@ -500,12 +516,12 @@ class ChannelCard(QFrame):
         self.code_lbl = QLabel(spec.code)
         self.code_lbl.setStyleSheet(
             f"""
-            background-color: #1F222E;
+            background-color: #112244;
             color: {accent_hex};
             font-weight: 800;
             font-size: 11px;
             padding: 2px 8px;
-            border-radius: 5px;
+            border-radius: 6px;
             """
         )
         self.val_lbl = QLabel("1500" if spec.kind == "stick_center" else "1000")
@@ -513,13 +529,13 @@ class ChannelCard(QFrame):
         self.val_lbl.setFixedWidth(50)
         self.val_lbl.setStyleSheet(
             """
-            background-color: #0B0C10;
-            color: #F8FAFC;
+            background-color: #050914;
+            color: #7DD3FC;
             font-family: Consolas;
             font-weight: 700;
             font-size: 12px;
-            border: 1px solid #2A2E3D;
-            border-radius: 5px;
+            border: 1px solid #1B2D4F;
+            border-radius: 6px;
             padding: 2px 4px;
             """
         )
@@ -532,54 +548,23 @@ class ChannelCard(QFrame):
         left_col.addLayout(top_meta)
 
         self.name_lbl = QLabel(spec.name)
-        self.name_lbl.setStyleSheet("color: #F1F5F9; font-size: 12px; font-weight: 700;")
+        self.name_lbl.setStyleSheet("color: #F0F9FF; font-size: 12px; font-weight: 700;")
         left_col.addWidget(self.name_lbl)
 
         self.desc_lbl = QLabel(spec.short_desc)
-        self.desc_lbl.setStyleSheet("color: #6B7280; font-size: 10px;")
+        self.desc_lbl.setStyleSheet("color: #64748B; font-size: 10px;")
         left_col.addWidget(self.desc_lbl)
 
         ctrl_row = QHBoxLayout()
         ctrl_row.setSpacing(6)
-        self.enable_btn = QPushButton("ACTIVE")
+        self.enable_btn = AnimatedPillButton("ACTIVE", variant="active", radius=6.0, shimmer_on_hover=False)
         self.enable_btn.setCheckable(True)
         self.enable_btn.setChecked(True)
-        self.enable_btn.setFixedHeight(22)
-        self.enable_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #2D1B12;
-                color: #FFA66B;
-                border: 1px solid #C2410C;
-                border-radius: 5px;
-                font-size: 10px;
-                font-weight: 800;
-                padding: 0 8px;
-            }
-            QPushButton:!checked {
-                background-color: #1B1E28;
-                color: #64748B;
-                border-color: #2A2E3D;
-            }
-            """
-        )
+        self.enable_btn.setFixedSize(62, 23)
         self.enable_btn.toggled.connect(self._on_enable_toggled)
 
-        self.collapse_btn = QPushButton("Fold")
-        self.collapse_btn.setFixedHeight(22)
-        self.collapse_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #1B1E28;
-                color: #94A3B8;
-                border: 1px solid #2A2E3D;
-                border-radius: 5px;
-                font-size: 10px;
-                padding: 0 8px;
-            }
-            QPushButton:hover { color: #FFFFFF; border-color: #475569; }
-            """
-        )
+        self.collapse_btn = AnimatedPillButton("Fold", variant="secondary", radius=6.0, shimmer_on_hover=False)
+        self.collapse_btn.setFixedSize(52, 23)
         self.collapse_btn.clicked.connect(self.toggle_collapsed)
         ctrl_row.addWidget(self.enable_btn)
         ctrl_row.addWidget(self.collapse_btn)
@@ -593,55 +578,23 @@ class ChannelCard(QFrame):
 
         self.summary_lbl = QLabel("")
         self.summary_lbl.setVisible(False)
-        self.summary_lbl.setStyleSheet("color: #94A3B8; font-size: 11px;")
+        self.summary_lbl.setStyleSheet("color: #7DD3FC; font-size: 11px;")
         root.addWidget(self.summary_lbl, 1)
 
-        # Right Action Column (+ Bind / Delete)
         btn_col = QVBoxLayout()
         btn_col.setSpacing(6)
         btn_wrap = QWidget()
-        btn_wrap.setFixedWidth(84)
+        btn_wrap.setFixedWidth(88)
         btn_wrap.setStyleSheet("background: transparent;")
         btn_wrap.setLayout(btn_col)
 
-        self.add_btn = QPushButton("+ Bind")
+        self.add_btn = AnimatedPillButton("+ Bind", variant="primary", radius=8.0)
         self.add_btn.setFixedHeight(30)
-        self.add_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #FF6B2C;
-                color: #FFFFFF;
-                border: none;
-                font-weight: 800;
-                font-size: 11px;
-                border-radius: 8px;
-            }
-            QPushButton:hover { background-color: #FF824D; }
-            """
-        )
         self.add_btn.clicked.connect(lambda: self.addRequested.emit(self.spec.channel_id))
 
-        self.remove_btn = QPushButton("Delete")
+        self.remove_btn = AnimatedPillButton("Delete", variant="danger", radius=7.0, shimmer_on_hover=False)
         self.remove_btn.setFixedHeight(27)
         self.remove_btn.setEnabled(False)
-        self.remove_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #2A161D;
-                color: #FB7185;
-                border: 1px solid #881337;
-                font-weight: 700;
-                font-size: 10px;
-                border-radius: 7px;
-            }
-            QPushButton:hover { background-color: #4C0519; color: #FFFFFF; }
-            QPushButton:disabled {
-                background-color: #111319;
-                color: #374151;
-                border-color: #1F2330;
-            }
-            """
-        )
         self.remove_btn.clicked.connect(lambda: self.removeRequested.emit(self.spec.channel_id))
 
         btn_col.addWidget(self.add_btn)
@@ -651,6 +604,7 @@ class ChannelCard(QFrame):
 
     def _on_enable_toggled(self, checked: bool) -> None:
         self.enable_btn.setText("ACTIVE" if checked else "MUTED")
+        self.enable_btn.set_variant("active" if checked else "muted")
         self.enabledToggled.emit(self.spec.channel_id, checked)
 
     def toggle_collapsed(self) -> None:
@@ -674,6 +628,7 @@ class ChannelCard(QFrame):
         self.enable_btn.blockSignals(True)
         self.enable_btn.setChecked(config.enabled)
         self.enable_btn.setText("ACTIVE" if config.enabled else "MUTED")
+        self.enable_btn.set_variant("active" if config.enabled else "muted")
         self.enable_btn.blockSignals(False)
 
         self.val_lbl.setText(str(live_value))

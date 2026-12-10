@@ -68,7 +68,6 @@ class CalibrationSession:
         self.center_samples: int = 0
 
     def start(self, initial_axes: list[int]) -> None:
-        """Start capturing axis extremes and initial center samples."""
         self.active = True
         self.mins = [int(v) for v in initial_axes[:4]]
         self.maxs = [int(v) for v in initial_axes[:4]]
@@ -76,7 +75,6 @@ class CalibrationSession:
         self.center_samples = 0
 
     def update(self, raw_axes: list[int]) -> None:
-        """Accumulate live raw microsecond values during calibration sweep."""
         if not self.active:
             return
         if self.center_samples < 30:
@@ -91,7 +89,6 @@ class CalibrationSession:
                 self.maxs[i] = v
 
     def finish(self, current: dict[int, ChannelCalibration]) -> dict[int, ChannelCalibration]:
-        """Finalize captured bounds into ChannelCalibration entries for CH-1..CH-4."""
         self.active = False
         result: dict[int, ChannelCalibration] = {}
         for spec in CHANNEL_SPECS[:4]:
@@ -111,14 +108,12 @@ class CalibrationSession:
                 raw_min=lo,
                 raw_center=center,
                 raw_max=hi,
-                deadzone=prev.deadzone,
                 invert=prev.invert,
             )
         return result
 
 
 def parse_telemetry_line(line: str) -> tuple[int, int, int, int, int, int, int] | None:
-    """Parse one serial line matching [RCV] T:.. | Y:.. | P:.. | R:.. | CH5:.. | CH6:.. | CH7:.."""
     match = TELEMETRY_REGEX.search(line)
     if not match:
         return None
@@ -134,7 +129,6 @@ def parse_telemetry_line(line: str) -> tuple[int, int, int, int, int, int, int] 
 
 
 def list_serial_ports() -> list[PortInfo]:
-    """Return sorted list of available Windows COM ports."""
     ports = [PortInfo(p.device, p.description or p.device) for p in serial.tools.list_ports.comports()]
     ports.sort(key=lambda p: (len(p.device), p.device))
     return ports
@@ -162,7 +156,6 @@ class SerialReceiverReader:
         self._log_lines: deque[str] = deque(maxlen=120)
 
     def connect(self, port: str, baud: int = 115200) -> tuple[bool, str]:
-        """Open serial port and start background reader thread."""
         self.disconnect()
         try:
             ser = serial.Serial(port, baud, timeout=0.05)
@@ -190,7 +183,6 @@ class SerialReceiverReader:
         return True, f"Connected to {port}"
 
     def disconnect(self) -> None:
-        """Close serial port and stop background reader thread cleanly."""
         self._stop_event.set()
         ser_to_close: serial.Serial | None = None
         with self._lock:
@@ -213,7 +205,6 @@ class SerialReceiverReader:
             self._log_lines.append("[PC] Disconnected")
 
     def pop_logs(self) -> list[str]:
-        """Return and clear pending Arduino serial log lines."""
         with self._lock:
             if not self._log_lines:
                 return []
@@ -264,7 +255,6 @@ class SerialReceiverReader:
                     self._log_lines.append(line)
 
     def read_snapshot(self, settings: AppSettings) -> ReceiverSnapshot:
-        """Return current calibrated 7-channel snapshot without blocking."""
         now = time.monotonic()
         with self._lock:
             port_open = self._port_open

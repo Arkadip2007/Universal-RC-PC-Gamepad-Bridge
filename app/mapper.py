@@ -1,4 +1,4 @@
-"""Channel-to-keyboard/mouse mapping engine and interval lane packing utilities."""
+"""Channel mapping engine, PCHIP monotone curve evaluation, and interval lane packing."""
 
 from __future__ import annotations
 
@@ -16,11 +16,114 @@ from app.input_win32 import (
     send_tokens,
     split_combo,
 )
-from app.models import AppSettings, Profile, RC_CENTER, RangeBinding
+from app.models import (
+    AppSettings,
+    Profile,
+    RC_CENTER,
+    RangeBinding,
+    normalize_curve_points,
+)
 
 _MODIFIER_TOKENS = {"Shift", "LShift", "RShift", "Ctrl", "LCtrl", "RCtrl", "Alt", "LAlt", "RAlt"}
 _REPEAT_INITIAL_DELAY_S = 0.42
 _REPEAT_INTERVAL_S = 0.04
+
+CURVE_PRESETS: dict[str, list[list[float]]] = {
+    "Linear": [[0.0, 0.0], [0.25, 0.25], [0.5, 0.5], [0.75, 0.75], [1.0, 1.0]],
+    "Precision (Soft)": [[0.0, 0.0], [0.25, 0.06], [0.5, 0.22], [0.75, 0.55], [1.0, 1.0]],
+    "Aggressive": [[0.0, 0.0], [0.2, 0.42], [0.5, 0.76], [0.8, 0.94], [1.0, 1.0]],
+    "S-Curve": [[0.0, 0.0], [0.25, 0.12], [0.5, 0.5], [0.75, 0.88], [1.0, 1.0]],
+    "Step Boost": [[0.0, 0.0], [0.4, 0.12], [0.7, 0.22], [0.85, 0.72], [1.0, 1.0]],
+}
+
+
+def evaluate_curve(points: list[list[float]], t: float, smooth: bool = True) -> float:
+    """
+    Evaluate a user-defined response curve at normalized stick penetration t in [0..1].
+    When smooth=True, uses Fritsch-Carlson Monotone Cubic Hermite (PCHIP) so the curve
+    passes smoothly through every control point without overshooting [0.0..1.0].
+    """
+    pts = normalize_curve_points(points)
+    t = max(0.0, min(1.0, float(t)))
+    n = len(pts)
+
+    if t <= pts[0][0]:
+        return pts[0][1]
+    if t >= pts[-1][0]:
+        return pts[-1][1]
+
+    # Locate segment k where pts[k][0] <= t <= pts[k+1][0]
+    k = 0
+    for i in range(n - 1):
+        if pts[i][0] <= t <= pts[i + 1][0]:
+            k = i
+            break
+
+    x0, y0 = pts[k]
+    x1, y1 = pts[k + 1]
+    h = max(1e-6, x1 - x0)
+    s = (t - x0) / h
+
+    if not smooth or n == 2:
+        return max(0.0, min(1.0, y0 + s * (y1 - y0)))
+
+    # Secant slopes
+    hs = [max(1e-6, pts[i + 1][0] - pts[i][0]) for i in range(n - 1)]
+    ds = [(pts[i + 1][1] - pts[i][1]) / hs[i] for i in range(n - 1)]
+
+    # Tangents using Fritsch-Carlson monotone method
+    ms = [0.0] * n
+    for i in range(1, n - 1):
+        if ds[i - 1] * ds[i] <= 0.0:
+            ms[i] = 0.0
+        else:
+            w1 = 2.0 * hs[i] + hs[i - 1]
+            w2 = hs[i] + 2.0 * hs[i - 1]
+            ms[i] = (w1 + w2) / (w1 / ds[i - 1] + w2 / ds[i])
+
+    # Endpoint tangents clamped for strict monotonicity
+    def _edge_tangent(h_a: float, h_b: float, d_a: float, d_b: float) -> float:
+        m = ((2.0 * h_a + h_b) * d_a - h_a * d_b) / (h_a + h_b)
+        if m * d_a <= 0.0:
+            return 0.0
+        if d_a * d_b <= 0.0 and abs(m) > abs(3.0 * d_a):
+            return 3.0 * d_a
+        if abs(m) > abs(3.0 * d_a):
+            return 3.0 * d_a
+        return m
+
+    ms[0] = _edge_tangent(hs[0], hs[1], ds[0], ds[1])
+    ms[n - 1] = _edge_tangent(hs[n - 2], hs[n - 3], ds[n - 2], ds[n - 3])
+
+    s2 = s * s
+    s3 = s2 * s
+    h00 = 2.0 * s3 - 3.0 * s2 + 1.0
+    h10 = s3 - 2.0 * s2 + s
+    h01 = -2.0 * s3 + 3.0 * s2
+    h11 = s3 - s2
+
+    val = h00 * y0 + h10 * h * ms[k] + h01 * y1 + h11 * h * ms[k + 1]
+    return max(0.0, min(1.0, val))
+
+
+def compute_stick_penetration(val: int, binding: RangeBinding) -> float:
+    """Return normalized [0.0..1.0] stick travel depth inside binding [min_val..max_val]."""
+    span = max(1, binding.max_val - binding.min_val)
+    if binding.max_val <= RC_CENTER:
+        frac = (binding.max_val - val) / float(span)
+    elif binding.min_val >= RC_CENTER:
+        frac = (val - binding.min_val) / float(span)
+    else:
+        frac = abs(val - RC_CENTER) / max(1.0, span * 0.5)
+    return max(0.0, min(1.0, frac))
+
+
+def compute_mouse_intensity(val: int, binding: RangeBinding) -> float:
+    """Return [0.0..1.0] movement multiplier evaluated along the user's custom curve."""
+    if not binding.mouse_proportional:
+        return 1.0
+    t = compute_stick_penetration(val, binding)
+    return evaluate_curve(binding.mouse_curve, t, smooth=binding.mouse_curve_smooth)
 
 
 def pack_binding_lanes(
@@ -56,22 +159,6 @@ def pack_binding_lanes(
     return [(lane, binding) for _, lane, binding in placed], max(1, len(lane_intervals))
 
 
-def compute_mouse_intensity(val: int, binding: RangeBinding) -> float:
-    """Return [0.05..1.0] movement multiplier with optional exponential taper curve."""
-    if not binding.mouse_proportional:
-        return 1.0
-    span = max(1, binding.max_val - binding.min_val)
-    if binding.max_val <= RC_CENTER:
-        frac = (binding.max_val - val) / float(span)
-    elif binding.min_val >= RC_CENTER:
-        frac = (val - binding.min_val) / float(span)
-    else:
-        frac = abs(val - RC_CENTER) / max(1.0, span * 0.5)
-    frac = max(0.0, min(1.0, frac))
-    tapered = frac ** max(1.0, float(binding.mouse_expo))
-    return max(0.05, min(1.0, tapered))
-
-
 @dataclass
 class _PendingTap:
     binding_id: str
@@ -101,7 +188,6 @@ class MappingEngine:
         self.active_binding_ids: set[str] = set()
 
     def _acquire_tokens(self, owner_id: str, tokens: list[str]) -> bool:
-        """Acquire tokens for owner_id; return True if any token transitioned 0->1."""
         to_press: list[str] = []
         for tok in tokens:
             owners = self._token_owners.setdefault(tok, set())
@@ -128,7 +214,6 @@ class MappingEngine:
             self._sender(to_release, False)
 
     def release_all(self) -> None:
-        """Immediately release every held key/mouse click and reset accumulators."""
         if self._token_owners:
             all_tokens = list(reversed(list(self._token_owners.keys())))
             self._token_owners.clear()
@@ -148,7 +233,6 @@ class MappingEngine:
         output_enabled: bool,
         connected: bool,
     ) -> set[str]:
-        """Process one telemetry tick and return currently triggered binding IDs."""
         now = self._clock()
         profile = settings.get_active_profile()
 
@@ -267,7 +351,6 @@ class MappingEngine:
 
 
 def _matching_binding_ids(channels: dict[int, int], profile: Profile) -> set[str]:
-    """Return binding IDs whose channel value falls inside their range."""
     matched: set[str] = set()
     for cid, ch_cfg in profile.channels.items():
         if not ch_cfg.enabled:

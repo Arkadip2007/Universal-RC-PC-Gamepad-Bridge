@@ -1,1 +1,1 @@
-"""Custom Qt widgets for RC Bridge Pro v6."""
+"""Custom animated Qt widgets for RC Bridge Studio v7."""

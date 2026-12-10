@@ -1,4 +1,4 @@
-"""Data models, 7-channel Arduino Receiver definitions, presets, and JSON persistence."""
+"""Data models, 7-channel Arduino Receiver definitions, custom curve data, and JSON persistence."""
 
 from __future__ import annotations
 
@@ -17,17 +17,53 @@ RC_MAX = 2000
 TriggerMode = Literal["hold", "tap"]
 ChannelKind = Literal["stick_center", "analog_full", "switch_2pos"]
 
-# Copper / Sunset / Violet / Teal palette distinct from green-navy themes
+# Ocean Blue / Sky Blue / Ice Cyan / Indigo palette
 PALETTE_COLORS = [
-    "#FF6B2C",  # Copper Orange
-    "#8B5CF6",  # Electric Violet
-    "#06B6D4",  # Cyber Cyan
-    "#F59E0B",  # Warm Amber
-    "#EC4899",  # Magenta Rose
-    "#22C55E",  # Neon Lime
-    "#38BDF8",  # Ice Blue
-    "#EF4444",  # Crimson Red
+    "#38BDF8",  # Sky Blue
+    "#3B82F6",  # Royal Blue
+    "#22D3EE",  # Ice Cyan
+    "#6366F1",  # Electric Indigo
+    "#0EA5E9",  # Cerulean Blue
+    "#818CF8",  # Periwinkle
+    "#2DD4BF",  # Aqua Teal
+    "#60A5FA",  # Soft Azure
 ]
+
+DEFAULT_MOUSE_CURVE: list[list[float]] = [
+    [0.0, 0.0],
+    [0.25, 0.08],
+    [0.5, 0.28],
+    [0.75, 0.62],
+    [1.0, 1.0],
+]
+
+
+def normalize_curve_points(raw_pts: list | None) -> list[list[float]]:
+    """Sanitize and sort curve control points into strictly increasing X in [0.0..1.0]."""
+    if not raw_pts or not isinstance(raw_pts, list):
+        return [list(p) for p in DEFAULT_MOUSE_CURVE]
+
+    cleaned: list[list[float]] = []
+    for pt in raw_pts:
+        if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+            x = max(0.0, min(1.0, float(pt[0])))
+            y = max(0.0, min(1.0, float(pt[1])))
+            cleaned.append([round(x, 4), round(y, 4)])
+
+    if len(cleaned) < 2:
+        return [list(p) for p in DEFAULT_MOUSE_CURVE]
+
+    cleaned.sort(key=lambda p: p[0])
+    cleaned[0][0] = 0.0
+    cleaned[-1][0] = 1.0
+
+    # Ensure strictly increasing X spacing between interior points
+    for i in range(1, len(cleaned) - 1):
+        min_x = cleaned[i - 1][0] + 0.02
+        max_x = 1.0 - (len(cleaned) - 1 - i) * 0.02
+        cleaned[i][0] = round(max(min_x, min(max_x, cleaned[i][0])), 4)
+
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -55,29 +91,31 @@ CHANNEL_SPECS: tuple[ChannelMeta, ...] = (
 
 @dataclass
 class RangeBinding:
-    """A single key, combo, mouse click, or mouse move bound to [min_val, max_val]."""
+    """A single key, combo, mouse click, or mouse move with custom speed curve."""
 
     key: str = "W"
     min_val: int = 1600
     max_val: int = 2000
     mode: TriggerMode = "hold"
     tap_ms: int = 45
-    mouse_speed: int = 12
+    mouse_speed: int = 14
     mouse_proportional: bool = True
-    mouse_expo: float = 2.2
-    color: str = "#FF6B2C"
+    mouse_curve: list[list[float]] = field(default_factory=lambda: [list(p) for p in DEFAULT_MOUSE_CURVE])
+    mouse_curve_smooth: bool = True
+    color: str = "#38BDF8"
     enabled: bool = True
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
     def normalized(self) -> RangeBinding:
-        """Clamp and order range endpoints and mouse parameters."""
+        """Clamp and order range endpoints and mouse curve parameters."""
         lo = max(RC_MIN, min(RC_MAX - 10, int(self.min_val)))
         hi = max(lo + 10, min(RC_MAX, int(self.max_val)))
         self.min_val = lo
         self.max_val = hi
         self.tap_ms = max(15, min(500, int(self.tap_ms)))
         self.mouse_speed = max(1, min(60, int(self.mouse_speed)))
-        self.mouse_expo = round(max(1.0, min(3.5, float(self.mouse_expo))), 2)
+        self.mouse_curve = normalize_curve_points(self.mouse_curve)
+        self.mouse_curve_smooth = bool(self.mouse_curve_smooth)
         return self
 
     def contains(self, value: int) -> bool:
@@ -97,6 +135,10 @@ class RangeBinding:
             "Mouse Middle": "Mouse Middle Click",
         }
         key_str = legacy_map.get(key_str, key_str)
+        raw_curve = data.get("mouse_curve")
+        if raw_curve is None and "mouse_expo" in data:
+            expo = max(1.0, min(3.5, float(data.get("mouse_expo", 2.2))))
+            raw_curve = [[round(x, 2), round(x ** expo, 4)] for x in (0.0, 0.25, 0.5, 0.75, 1.0)]
         return cls(
             id=str(data.get("id") or uuid.uuid4().hex[:8]),
             key=key_str,
@@ -104,26 +146,26 @@ class RangeBinding:
             max_val=int(data.get("max_val", 2000)),
             mode=mode,
             tap_ms=int(data.get("tap_ms", 45)),
-            mouse_speed=int(data.get("mouse_speed", 12)),
+            mouse_speed=int(data.get("mouse_speed", 14)),
             mouse_proportional=bool(data.get("mouse_proportional", True)),
-            mouse_expo=float(data.get("mouse_expo", 2.2)),
-            color=str(data.get("color") or "#FF6B2C"),
+            mouse_curve=normalize_curve_points(raw_curve),
+            mouse_curve_smooth=bool(data.get("mouse_curve_smooth", True)),
+            color=str(data.get("color") or "#38BDF8"),
             enabled=bool(data.get("enabled", True)),
         ).normalized()
 
 
 @dataclass
 class ChannelCalibration:
-    """Calibration and conditioning for one analog serial axis (raw 1000..2000)."""
+    """Calibration for one analog axis (maps raw pot bounds to 1000..1500..2000; NO hidden deadzone)."""
 
     raw_min: int = RC_MIN
     raw_center: int = RC_CENTER
     raw_max: int = RC_MAX
-    deadzone: int = 30
     invert: bool = False
 
     def map_to_rc(self, raw_val: int, kind: ChannelKind) -> int:
-        """Map raw receiver microseconds (with optional pot bounds) to calibrated [1000..2000]."""
+        """Map raw receiver microseconds linearly to calibrated [1000..2000] without deadzone clipping."""
         r_min = max(800, min(1450, int(self.raw_min)))
         r_max = max(1550, min(2200, int(self.raw_max)))
         if r_max <= r_min + 40:
@@ -144,9 +186,6 @@ class ChannelCalibration:
 
             if self.invert:
                 rc = RC_MAX - (rc - RC_MIN)
-
-            if self.deadzone > 0 and abs(rc - RC_CENTER) <= self.deadzone:
-                return RC_CENTER
         else:
             frac = (clamped - r_min) / float(max(1, r_max - r_min))
             if self.invert:
@@ -162,7 +201,6 @@ class ChannelCalibration:
             raw_min=int(data.get("raw_min", RC_MIN)),
             raw_center=int(data.get("raw_center", RC_CENTER)),
             raw_max=int(data.get("raw_max", RC_MAX)),
-            deadzone=max(0, min(200, int(data.get("deadzone", 30)))),
             invert=bool(data.get("invert", False)),
         )
 
@@ -234,62 +272,62 @@ class Profile:
 
 
 def build_default_profile(name: str = "Default") -> Profile:
-    """Create a starter 7-channel WASD + Smooth Mouse + Switch profile."""
+    """Create a starter 7-channel WASD + Custom-Curve Mouse + Switch profile."""
     return Profile(
         name=name,
-        description="Starter 7-channel profile (Left Stick WASD, Right Stick Smooth Mouse, SW1/SW2 Clicks)",
+        description="Starter 7-channel profile (Left Stick WASD, Right Stick Curve Mouse, SW1/SW2 Clicks)",
         channels={
             1: ChannelConfig(
                 1,
                 True,
                 [
-                    RangeBinding("W", 1580, 2000, "hold", color="#FF6B2C"),
-                    RangeBinding("S", 1000, 1420, "hold", color="#F59E0B"),
+                    RangeBinding("W", 1580, 2000, "hold", color="#38BDF8"),
+                    RangeBinding("S", 1000, 1420, "hold", color="#3B82F6"),
                 ],
             ),
             2: ChannelConfig(
                 2,
                 True,
                 [
-                    RangeBinding("D", 1580, 2000, "hold", color="#FF6B2C"),
-                    RangeBinding("A", 1000, 1420, "hold", color="#F59E0B"),
+                    RangeBinding("D", 1580, 2000, "hold", color="#38BDF8"),
+                    RangeBinding("A", 1000, 1420, "hold", color="#3B82F6"),
                 ],
             ),
             3: ChannelConfig(
                 3,
                 True,
                 [
-                    RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#8B5CF6"),
-                    RangeBinding("Mouse Move Down", 1000, 1440, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#EC4899"),
+                    RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=14, mouse_proportional=True, color="#22D3EE"),
+                    RangeBinding("Mouse Move Down", 1000, 1440, "hold", mouse_speed=14, mouse_proportional=True, color="#6366F1"),
                 ],
             ),
             4: ChannelConfig(
                 4,
                 True,
                 [
-                    RangeBinding("Mouse Move Right", 1560, 2000, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#8B5CF6"),
-                    RangeBinding("Mouse Move Left", 1000, 1440, "hold", mouse_speed=12, mouse_proportional=True, mouse_expo=2.2, color="#EC4899"),
+                    RangeBinding("Mouse Move Right", 1560, 2000, "hold", mouse_speed=14, mouse_proportional=True, color="#22D3EE"),
+                    RangeBinding("Mouse Move Left", 1000, 1440, "hold", mouse_speed=14, mouse_proportional=True, color="#6366F1"),
                 ],
             ),
             5: ChannelConfig(
                 5,
                 True,
                 [
-                    RangeBinding("Mouse Left Click", 1800, 2000, "hold", color="#06B6D4"),
+                    RangeBinding("Mouse Left Click", 1800, 2000, "hold", color="#0EA5E9"),
                 ],
             ),
             6: ChannelConfig(
                 6,
                 True,
                 [
-                    RangeBinding("Mouse Right Click", 1800, 2000, "hold", color="#22C55E"),
+                    RangeBinding("Mouse Right Click", 1800, 2000, "hold", color="#818CF8"),
                 ],
             ),
             7: ChannelConfig(
                 7,
                 True,
                 [
-                    RangeBinding("Space", 1800, 2000, "tap", tap_ms=45, color="#38BDF8"),
+                    RangeBinding("Space", 1800, 2000, "tap", tap_ms=45, color="#2DD4BF"),
                 ],
             ),
         },
@@ -306,8 +344,8 @@ def build_racing_preset(name: str = "Racing (Arrows)") -> Profile:
                 1,
                 True,
                 [
-                    RangeBinding("Up", 1575, 2000, "hold", color="#FF6B2C"),
-                    RangeBinding("Down", 1000, 1425, "hold", color="#EF4444"),
+                    RangeBinding("Up", 1575, 2000, "hold", color="#38BDF8"),
+                    RangeBinding("Down", 1000, 1425, "hold", color="#6366F1"),
                 ],
             ),
             2: ChannelConfig(2, True, []),
@@ -315,21 +353,21 @@ def build_racing_preset(name: str = "Racing (Arrows)") -> Profile:
                 3,
                 True,
                 [
-                    RangeBinding("Q", 1680, 2000, "hold", color="#8B5CF6"),
-                    RangeBinding("X", 1000, 1320, "hold", color="#EC4899"),
+                    RangeBinding("Q", 1680, 2000, "hold", color="#22D3EE"),
+                    RangeBinding("X", 1000, 1320, "hold", color="#818CF8"),
                 ],
             ),
             4: ChannelConfig(
                 4,
                 True,
                 [
-                    RangeBinding("Right", 1575, 2000, "hold", color="#06B6D4"),
-                    RangeBinding("Left", 1000, 1425, "hold", color="#F59E0B"),
+                    RangeBinding("Right", 1575, 2000, "hold", color="#38BDF8"),
+                    RangeBinding("Left", 1000, 1425, "hold", color="#3B82F6"),
                 ],
             ),
-            5: ChannelConfig(5, True, [RangeBinding("Shift", 1800, 2000, "hold", color="#22C55E")]),
-            6: ChannelConfig(6, True, [RangeBinding("Space", 1800, 2000, "hold", color="#38BDF8")]),
-            7: ChannelConfig(7, True, [RangeBinding("Enter", 1800, 2000, "tap", tap_ms=45, color="#FF6B2C")]),
+            5: ChannelConfig(5, True, [RangeBinding("Shift", 1800, 2000, "hold", color="#0EA5E9")]),
+            6: ChannelConfig(6, True, [RangeBinding("Space", 1800, 2000, "hold", color="#2DD4BF")]),
+            7: ChannelConfig(7, True, [RangeBinding("Enter", 1800, 2000, "tap", tap_ms=45, color="#60A5FA")]),
         },
     ).ensure_all_channels()
 
@@ -353,7 +391,7 @@ class AppSettings:
         """Ensure calibrations for CH-1..CH-4 and starter profiles exist."""
         for spec in CHANNEL_SPECS[:4]:
             if spec.channel_id not in self.calibrations:
-                self.calibrations[spec.channel_id] = ChannelCalibration(deadzone=30)
+                self.calibrations[spec.channel_id] = ChannelCalibration()
 
         if not self.profiles:
             prof = build_default_profile()
