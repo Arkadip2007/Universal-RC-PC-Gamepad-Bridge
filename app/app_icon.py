@@ -1,4 +1,4 @@
-"""Programmatic copper-obsidian & violet icon builder for window, tray, and .exe."""
+"""Programmatic Deep-Blue & Sky-Blue emblem builder for window, tray, and .exe."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixma
 
 
 def render_app_pixmap(size: int = 256) -> QPixmap:
-    """Render an original Carbon-Obsidian + Copper-Orange + Electric-Violet RC Bridge emblem."""
+    """Render a Midnight-Blue & Glowing Sky-Blue RC Bridge Studio emblem."""
     pix = QPixmap(size, size)
     pix.fill(Qt.GlobalColor.transparent)
 
@@ -19,39 +19,39 @@ def render_app_pixmap(size: int = 256) -> QPixmap:
     margin = s * 0.06
     rect = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
 
-    # Carbon-Obsidian base badge with warm copper gradient border
+    # Midnight Navy -> Cobalt gradient badge with Sky-Blue border
     grad = QLinearGradient(0, 0, s, s)
-    grad.setColorAt(0.0, QColor("#181A22"))
-    grad.setColorAt(1.0, QColor("#0B0C10"))
+    grad.setColorAt(0.0, QColor("#0F1D3A"))
+    grad.setColorAt(1.0, QColor("#050A17"))
     p.setBrush(grad)
-    p.setPen(QPen(QColor("#FF6B2C"), s * 0.04))
+    p.setPen(QPen(QColor("#38BDF8"), s * 0.038))
     p.drawRoundedRect(rect, s * 0.24, s * 0.24)
 
-    # Outer signal arc (2.4GHz telemetry waves) in Electric Violet
+    # Telemetry arcs in Sky-Blue & Ice-Cyan
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor("#8B5CF6"), s * 0.032, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawArc(QRectF(s * 0.30, s * 0.14, s * 0.40, s * 0.24), 35 * 16, 110 * 16)
-    p.setPen(QPen(QColor("#FF8F40"), s * 0.03, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawArc(QRectF(s * 0.38, s * 0.20, s * 0.24, s * 0.15), 35 * 16, 110 * 16)
+    p.setPen(QPen(QColor("#22D3EE"), s * 0.03, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawArc(QRectF(s * 0.28, s * 0.13, s * 0.44, s * 0.25), 35 * 16, 110 * 16)
+    p.setPen(QPen(QColor("#3B82F6"), s * 0.03, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.drawArc(QRectF(s * 0.37, s * 0.19, s * 0.26, s * 0.16), 35 * 16, 110 * 16)
 
-    # Hexagonal / chamfered controller core
+    # Controller chassis
     body = QRectF(s * 0.18, s * 0.36, s * 0.64, s * 0.44)
-    p.setBrush(QColor("#1F222E"))
-    p.setPen(QPen(QColor("#2E3346"), s * 0.025))
+    p.setBrush(QColor("#112142"))
+    p.setPen(QPen(QColor("#1E3A6E"), s * 0.025))
     p.drawRoundedRect(body, s * 0.16, s * 0.16)
 
-    # Left stick (Copper Orange) & Right stick (Electric Violet)
-    for cx, col in ((s * 0.34, "#FF6B2C"), (s * 0.66, "#8B5CF6")):
+    # Left stick (Sky Blue) & Right stick (Ice Cyan)
+    for cx, col in ((s * 0.34, "#38BDF8"), (s * 0.66, "#22D3EE")):
         cy = s * 0.58
-        p.setBrush(QColor("#101218"))
+        p.setBrush(QColor("#060B18"))
         p.setPen(QPen(QColor(col), s * 0.026))
         p.drawEllipse(QPointF(cx, cy), s * 0.105, s * 0.105)
         p.setBrush(QColor(col))
         p.setPen(Qt.PenStyle.NoPen)
         p.drawEllipse(QPointF(cx, cy), s * 0.045, s * 0.045)
 
-    # Center "6" chevron bridge accent
-    p.setBrush(QColor("#FF8F40"))
+    # Center glowing blue chevron diamond
+    p.setBrush(QColor("#60A5FA"))
     p.setPen(Qt.PenStyle.NoPen)
     diamond = QPolygonF([
         QPointF(s * 0.50, s * 0.46),
