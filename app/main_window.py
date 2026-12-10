@@ -1,4 +1,4 @@
-"""Main desktop window, serial connection host, per-profile manager, and system tray."""
+"""Main desktop window with Sidebar Navigation, Carbon-Copper Theme, and Serial Host."""
 
 from __future__ import annotations
 
@@ -27,14 +27,14 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QStackedWidget,
     QSystemTrayIcon,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from app import __app_name__, __version__
-from app.app_icon import build_app_icon
+from app.app_icon import build_app_icon, render_app_pixmap
 from app.input_win32 import (
     HOTKEY_CHOICES,
     is_mouse_move_action,
@@ -52,6 +52,8 @@ from app.models import (
     AppSettings,
     Profile,
     RangeBinding,
+    build_default_profile,
+    build_racing_preset,
     delete_profile_file,
     load_settings,
     profiles_dir,
@@ -69,50 +71,30 @@ from app.widgets.gimbal_view import MonitorCalibrationTab
 from app.widgets.key_capture import KeyCaptureDialog
 from app.widgets.range_bar import ChannelCard
 
-DARK_STYLESHEET = """
+CARBON_COPPER_STYLESHEET = """
 QMainWindow, QWidget {
-    background-color: #0B1120;
+    background-color: #0D0E12;
     color: #E2E8F0;
     font-family: "Segoe UI", sans-serif;
     font-size: 12px;
 }
-QTabWidget::pane {
-    border: 1px solid #1E293B;
-    border-radius: 10px;
-    background-color: #0B1120;
-    top: -1px;
-}
-QTabBar::tab {
-    background-color: #11192B;
-    color: #94A3B8;
-    padding: 9px 18px;
-    margin-right: 4px;
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    font-weight: 600;
-}
-QTabBar::tab:selected {
-    background-color: #1A253D;
-    color: #00F5BC;
-    border-bottom: 2px solid #00D2A0;
-}
 QPushButton {
-    background-color: #1E293B;
+    background-color: #1B1E28;
     color: #E2E8F0;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    border: 1px solid #2A2E3D;
+    border-radius: 7px;
     padding: 5px 12px;
     font-weight: 600;
 }
 QPushButton:hover {
-    border-color: #38BDF8;
+    border-color: #FF8F40;
     color: #FFFFFF;
 }
 QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
-    background-color: #090F1D;
-    color: #F1F5F9;
-    border: 1px solid #334155;
-    border-radius: 6px;
+    background-color: #0B0C10;
+    color: #F8FAFC;
+    border: 1px solid #2A2E3D;
+    border-radius: 7px;
     padding: 4px 8px;
 }
 QSpinBox, QDoubleSpinBox {
@@ -120,33 +102,33 @@ QSpinBox, QDoubleSpinBox {
 }
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
-    background-color: #1E293B;
-    border-left: 1px solid #334155;
+    background-color: #1B1E28;
+    border-left: 1px solid #2A2E3D;
     width: 16px;
 }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover,
 QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
-    background-color: #334155;
+    background-color: #2A2E3D;
 }
 QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {
-    border-color: #00D2A0;
+    border-color: #FF6B2C;
 }
 QScrollArea {
     border: none;
     background-color: transparent;
 }
 QScrollBar:vertical {
-    background: #0B1120;
-    width: 10px;
+    background: #0D0E12;
+    width: 9px;
     margin: 0;
 }
 QScrollBar::handle:vertical {
-    background: #1E293B;
-    border-radius: 5px;
+    background: #2A2E3D;
+    border-radius: 4px;
     min-height: 28px;
 }
 QScrollBar::handle:vertical:hover {
-    background: #334155;
+    background: #FF6B2C;
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0;
@@ -155,19 +137,19 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 
 
 class MainWindow(QMainWindow):
-    """Commercial-grade GUI mapper for custom Arduino NRF24 RC Receiver (Serial)."""
+    """Original Carbon-Copper Sidebar Studio for custom Arduino RC Receiver."""
 
     def __init__(self, release_lock_cb: Callable[[], None] | None = None) -> None:
         super().__init__()
         self.setWindowTitle(f"{__app_name__} v{__version__}")
-        self.resize(1240, 840)
-        self.setMinimumSize(1020, 680)
+        self.resize(1280, 820)
+        self.setMinimumSize(1040, 680)
 
         self._release_lock_cb = release_lock_cb
         self._is_admin = is_running_as_admin()
         self._icon = build_app_icon()
         self.setWindowIcon(self._icon)
-        QApplication.instance().setStyleSheet(DARK_STYLESHEET)
+        QApplication.instance().setStyleSheet(CARBON_COPPER_STYLESHEET)
 
         self.settings: AppSettings = load_settings()
         self.reader = SerialReceiverReader()
@@ -186,6 +168,8 @@ class MainWindow(QMainWindow):
         self._last_status_key: tuple[bool, bool, bool, str] | None = None
 
         self._cards: dict[int, ChannelCard] = {}
+        self._nav_btns: list[QPushButton] = []
+        self._swatch_btns: list[tuple[str, QPushButton]] = []
 
         self._build_ui()
         self._build_tray()
@@ -193,6 +177,7 @@ class MainWindow(QMainWindow):
         self._refresh_serial_ports(select_saved=True)
         self._refresh_all_cards()
         self._update_save_button_state()
+        self._switch_page(0)
 
         QShortcut(QKeySequence.StandardKey.Save, self, activated=self.save_current_profile)
 
@@ -217,7 +202,6 @@ class MainWindow(QMainWindow):
         self._poll_timer.timeout.connect(self._on_tick)
         self._poll_timer.start()
 
-        # Optional startup auto-connect to remembered COM port if plugged in
         if self.settings.auto_connect and self.settings.serial_port:
             idx = self.port_combo.findData(self.settings.serial_port)
             if idx >= 0:
@@ -227,64 +211,217 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget()
         self.setCentralWidget(central)
-        main_layout = QVBoxLayout(central)
-        main_layout.setContentsMargins(14, 10, 14, 12)
-        main_layout.setSpacing(8)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(10, 10, 12, 10)
+        outer.setSpacing(12)
 
-        # Top Header Bar
-        header = QFrame()
-        header.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+        # ==================== LEFT SIDEBAR NAVIGATION RAIL ====================
+        sidebar = QFrame()
+        sidebar.setFixedWidth(238)
+        sidebar.setStyleSheet(
+            "QFrame { background-color: #12141B; border: 1px solid #262A38; border-radius: 14px; }"
         )
-        hdr_layout = QHBoxLayout(header)
-        hdr_layout.setContentsMargins(16, 10, 16, 10)
-        hdr_layout.setSpacing(10)
+        sb = QVBoxLayout(sidebar)
+        sb.setContentsMargins(14, 16, 14, 14)
+        sb.setSpacing(12)
 
-        brand_col = QVBoxLayout()
-        brand_col.setSpacing(1)
-        title_lbl = QLabel(__app_name__)
-        title_lbl.setStyleSheet("color: #F8FAFC; font-size: 16px; font-weight: 800; border: none;")
-        sub_lbl = QLabel("Arduino NRF24 Receiver · 7-Channel Range Mapper (v5)")
-        sub_lbl.setStyleSheet("color: #64748B; font-size: 11px; border: none;")
-        credit_lbl = QLabel("by ARKADIP")
-        credit_lbl.setStyleSheet(
-            "color: rgba(148, 163, 184, 110); font-size: 9px; font-weight: 600; font-style: italic; border: none;"
+        # Brand Header inside Sidebar
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        logo_lbl = QLabel()
+        logo_lbl.setPixmap(render_app_pixmap(38))
+        logo_lbl.setFixedSize(38, 38)
+        logo_lbl.setStyleSheet("border: none; background: transparent;")
+        brand_txt = QVBoxLayout()
+        brand_txt.setSpacing(0)
+        b_title = QLabel(__app_name__)
+        b_title.setStyleSheet("color: #F8FAFC; font-size: 15px; font-weight: 900; border: none;")
+        b_sub = QLabel(f"v{__version__} · NRF24 Studio")
+        b_sub.setStyleSheet("color: #FF8F40; font-size: 10px; font-weight: 700; border: none;")
+        b_credit = QLabel("by ARKADIP")
+        b_credit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        b_credit.setStyleSheet(
+            "color: rgba(148, 163, 184, 105); font-size: 9px; font-weight: 600; font-style: italic; border: none; padding-right: 2px;"
         )
-        brand_col.addWidget(title_lbl)
-        brand_col.addWidget(sub_lbl)
-        brand_col.addWidget(credit_lbl)
-        hdr_layout.addLayout(brand_col)
+        brand_txt.addWidget(b_title)
+        brand_txt.addWidget(b_sub)
+        brand_txt.addWidget(b_credit)
+        brand_row.addWidget(logo_lbl)
+        brand_row.addLayout(brand_txt, 1)
+        sb.addLayout(brand_row)
+
+        div1 = QFrame()
+        div1.setFrameShape(QFrame.Shape.HLine)
+        div1.setStyleSheet("background-color: #262A38; max-height: 1px; border: none;")
+        sb.addWidget(div1)
+
+        nav_hdr = QLabel("WORKSPACE")
+        nav_hdr.setStyleSheet("color: #6B7280; font-size: 10px; font-weight: 800; letter-spacing: 1px; border: none;")
+        sb.addWidget(nav_hdr)
+
+        for idx, text in enumerate(("Range Mapper (CH 1–7)", "Gimbals & Calibration", "Settings & Key Test")):
+            btn = QPushButton(text)
+            btn.setCheckable(True)
+            btn.setFixedHeight(36)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _c=False, i=idx: self._switch_page(i))
+            self._nav_btns.append(btn)
+            sb.addWidget(btn)
+
+        # Docked Serial Receiver Link Card inside Sidebar
+        serial_card = QFrame()
+        serial_card.setStyleSheet(
+            "QFrame { background-color: #181B24; border: 1px solid #2A2E3D; border-radius: 10px; }"
+        )
+        sc = QVBoxLayout(serial_card)
+        sc.setContentsMargins(10, 10, 10, 10)
+        sc.setSpacing(7)
+
+        sc_hdr = QLabel("ARDUINO SERIAL LINK")
+        sc_hdr.setStyleSheet("color: #94A3B8; font-size: 10px; font-weight: 800; letter-spacing: 0.8px; border: none;")
+        sc.addWidget(sc_hdr)
 
         self.conn_badge = QLabel("○ Disconnected")
+        self.conn_badge.setWordWrap(True)
         self.conn_badge.setStyleSheet(
             """
-            background-color: #1E293B;
+            background-color: #0B0C10;
             color: #94A3B8;
-            border: 1px solid #334155;
-            border-radius: 14px;
-            padding: 5px 12px;
+            border: 1px solid #2A2E3D;
+            border-radius: 7px;
+            padding: 5px 8px;
             font-weight: 700;
             font-size: 11px;
             """
         )
-        hdr_layout.addWidget(self.conn_badge)
-        hdr_layout.addStretch(1)
+        sc.addWidget(self.conn_badge)
 
-        prof_lbl = QLabel("Profile:")
+        port_row = QHBoxLayout()
+        port_row.setSpacing(5)
+        self.port_combo = QComboBox()
+        self.refresh_ports_btn = QPushButton("↻")
+        self.refresh_ports_btn.setFixedSize(28, 28)
+        self.refresh_ports_btn.setToolTip("Refresh COM ports")
+        self.refresh_ports_btn.clicked.connect(lambda: self._refresh_serial_ports(select_saved=False))
+        port_row.addWidget(self.port_combo, 1)
+        port_row.addWidget(self.refresh_ports_btn)
+        sc.addLayout(port_row)
+
+        baud_row = QHBoxLayout()
+        baud_row.setSpacing(6)
+        b_lbl = QLabel("Baud:")
+        b_lbl.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
+        self.baud_combo = QComboBox()
+        self.baud_combo.addItems(["115200", "57600", "38400", "9600"])
+        self.baud_combo.setCurrentText(str(self.settings.baud_rate))
+        baud_row.addWidget(b_lbl)
+        baud_row.addWidget(self.baud_combo, 1)
+        sc.addLayout(baud_row)
+
+        self.connect_btn = QPushButton("CONNECT")
+        self.connect_btn.setFixedHeight(32)
+        self._style_connect_button(False)
+        self.connect_btn.clicked.connect(self._toggle_serial_connection)
+        sc.addWidget(self.connect_btn)
+
+        foot_row = QHBoxLayout()
+        self.auto_conn_chk = QCheckBox("Auto")
+        self.auto_conn_chk.setChecked(self.settings.auto_connect)
+        self.auto_conn_chk.setToolTip("Auto-connect to saved COM port on launch")
+        self.auto_conn_chk.setStyleSheet("border: none; color: #CBD5E1; font-size: 11px;")
+        self.auto_conn_chk.toggled.connect(self._on_auto_connect_toggled)
+        self.rate_badge = QLabel("0.0 Hz")
+        self.rate_badge.setStyleSheet("color: #94A3B8; font-family: Consolas; font-size: 11px; font-weight: 700; border: none;")
+        foot_row.addWidget(self.auto_conn_chk)
+        foot_row.addStretch(1)
+        foot_row.addWidget(self.rate_badge)
+        sc.addLayout(foot_row)
+
+        sb.addWidget(serial_card)
+        sb.addStretch(1)
+
+        # Bottom Master Output & System Controls inside Sidebar
+        self.master_btn = QPushButton("OUTPUT: ACTIVE (F12)")
+        self.master_btn.setFixedHeight(36)
+        self.master_btn.clicked.connect(self.toggle_output_enabled)
+        self._style_master_button()
+        sb.addWidget(self.master_btn)
+
+        util_row = QHBoxLayout()
+        util_row.setSpacing(6)
+        tray_btn = QPushButton("Tray")
+        tray_btn.setFixedHeight(30)
+        tray_btn.setToolTip("Hide to system tray near clock (X button always exits completely)")
+        tray_btn.clicked.connect(self._minimize_to_tray)
+
+        self.admin_btn = QPushButton("Admin ✓" if self._is_admin else "Admin")
+        self.admin_btn.setFixedHeight(30)
+        self.admin_btn.setEnabled(not self._is_admin)
+        self.admin_btn.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #162A22;
+                color: #4ADE80;
+                border: 1px solid #15803D;
+                border-radius: 7px;
+                font-weight: 700;
+            }
+            """
+            if self._is_admin
+            else """
+            QPushButton {
+                background-color: #2D1B12;
+                color: #FDBA74;
+                border: 1px solid #C2410C;
+                border-radius: 7px;
+                font-weight: 700;
+            }
+            QPushButton:hover { background-color: #9A3412; color: #FFFFFF; }
+            """
+        )
+        self.admin_btn.clicked.connect(self._restart_as_admin)
+        util_row.addWidget(tray_btn, 1)
+        util_row.addWidget(self.admin_btn, 1)
+        sb.addLayout(util_row)
+
+        outer.addWidget(sidebar)
+
+        # ==================== RIGHT MAIN WORKSPACE ====================
+        right_col = QVBoxLayout()
+        right_col.setSpacing(10)
+
+        # Top Action Ribbon (Profile Controls + Save)
+        ribbon = QFrame()
+        ribbon.setStyleSheet(
+            "QFrame { background-color: #12141B; border: 1px solid #262A38; border-radius: 12px; }"
+        )
+        rb = QHBoxLayout(ribbon)
+        rb.setContentsMargins(14, 8, 14, 8)
+        rb.setSpacing(10)
+
+        self.page_title_lbl = QLabel("Channel Range Mapper")
+        self.page_title_lbl.setStyleSheet("color: #F8FAFC; font-size: 14px; font-weight: 800; border: none;")
+        rb.addWidget(self.page_title_lbl)
+        rb.addStretch(1)
+
+        prof_lbl = QLabel("Game Profile:")
         prof_lbl.setStyleSheet("color: #94A3B8; font-weight: 600; border: none;")
         self.profile_combo = QComboBox()
-        self.profile_combo.setMinimumWidth(150)
+        self.profile_combo.setMinimumWidth(165)
         self.profile_combo.currentTextChanged.connect(self._on_profile_changed)
 
         self.save_btn = QPushButton("Save")
-        self.save_btn.setFixedHeight(32)
-        self.save_btn.setToolTip("Save current profile to profiles/<name>.json (Ctrl+S)")
+        self.save_btn.setFixedHeight(30)
+        self.save_btn.setToolTip("Save current profile (Ctrl+S)")
         self.save_btn.clicked.connect(self.save_current_profile)
 
         prof_menu_btn = QPushButton("Manage ▾")
-        prof_menu_btn.setFixedHeight(32)
+        prof_menu_btn.setFixedHeight(30)
         prof_menu = QMenu(prof_menu_btn)
-        prof_menu.addAction("New Profile...", self._new_profile)
+        prof_menu.addAction("New Empty Profile...", self._new_profile)
+        prof_menu.addAction("New Starter (WASD + Mouse)...", lambda: self._new_preset_profile("starter"))
+        prof_menu.addAction("New Racing (Arrow Keys)...", lambda: self._new_preset_profile("racing"))
+        prof_menu.addSeparator()
         prof_menu.addAction("Duplicate Current...", self._duplicate_profile)
         prof_menu.addAction("Rename Current...", self._rename_profile)
         prof_menu.addAction("Delete Current", self._delete_profile)
@@ -294,143 +431,78 @@ class MainWindow(QMainWindow):
         prof_menu.addAction("Open Profiles Folder", self._open_profiles_folder)
         prof_menu_btn.setMenu(prof_menu)
 
-        hdr_layout.addWidget(prof_lbl)
-        hdr_layout.addWidget(self.profile_combo)
-        hdr_layout.addWidget(self.save_btn)
-        hdr_layout.addWidget(prof_menu_btn)
+        rb.addWidget(prof_lbl)
+        rb.addWidget(self.profile_combo)
+        rb.addWidget(self.save_btn)
+        rb.addWidget(prof_menu_btn)
 
-        self.master_btn = QPushButton("OUTPUT: ACTIVE (F12)")
-        self.master_btn.setFixedHeight(32)
-        self.master_btn.clicked.connect(self.toggle_output_enabled)
-        self._style_master_button()
-        hdr_layout.addWidget(self.master_btn)
+        right_col.addWidget(ribbon)
 
-        tray_btn = QPushButton("Tray")
-        tray_btn.setToolTip(
-            "Hide window temporarily into Windows System Tray near the clock while playing "
-            "(closing with X always exits completely)."
-        )
-        tray_btn.setFixedHeight(32)
-        tray_btn.clicked.connect(self._minimize_to_tray)
-        hdr_layout.addWidget(tray_btn)
-
-        self.admin_btn = QPushButton("Admin ✓" if self._is_admin else "Admin Mode")
-        self.admin_btn.setFixedHeight(32)
-        self.admin_btn.setEnabled(not self._is_admin)
-        self.admin_btn.setToolTip(
-            "Running with Administrator privileges (works in elevated games)."
-            if self._is_admin
-            else "Click to restart as Administrator if a game blocks simulated keys (UIPI)."
-        )
-        self.admin_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #064E3B;
-                color: #34D399;
-                border: 1px solid #059669;
-                border-radius: 6px;
-                padding: 5px 10px;
-                font-weight: 700;
-            }
-            """
-            if self._is_admin
-            else """
-            QPushButton {
-                background-color: #1E293B;
-                color: #FBBF24;
-                border: 1px solid #D97706;
-                border-radius: 6px;
-                padding: 5px 10px;
-                font-weight: 700;
-            }
-            QPushButton:hover { background-color: #78350F; color: #FFFFFF; }
-            """
-        )
-        self.admin_btn.clicked.connect(self._restart_as_admin)
-        hdr_layout.addWidget(self.admin_btn)
-
-        main_layout.addWidget(header)
-
-        # Compact Serial Receiver Toolbar
-        serial_bar = QFrame()
-        serial_bar.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 10px; }"
-        )
-        sb_layout = QHBoxLayout(serial_bar)
-        sb_layout.setContentsMargins(14, 7, 14, 7)
-        sb_layout.setSpacing(10)
-
-        lbl_port = QLabel("COM Port:")
-        lbl_port.setStyleSheet("color: #94A3B8; font-weight: 700; border: none;")
-        self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(230)
-
-        self.refresh_ports_btn = QPushButton("↻ Refresh")
-        self.refresh_ports_btn.setFixedHeight(28)
-        self.refresh_ports_btn.clicked.connect(lambda: self._refresh_serial_ports(select_saved=False))
-
-        lbl_baud = QLabel("Baud:")
-        lbl_baud.setStyleSheet("color: #94A3B8; font-weight: 700; border: none;")
-        self.baud_combo = QComboBox()
-        self.baud_combo.addItems(["115200", "57600", "38400", "9600"])
-        self.baud_combo.setCurrentText(str(self.settings.baud_rate))
-        self.baud_combo.setMinimumWidth(88)
-
-        self.connect_btn = QPushButton("CONNECT")
-        self.connect_btn.setFixedHeight(30)
-        self.connect_btn.setMinimumWidth(112)
-        self._style_connect_button(False)
-        self.connect_btn.clicked.connect(self._toggle_serial_connection)
-
-        self.auto_conn_chk = QCheckBox("Auto-connect")
-        self.auto_conn_chk.setChecked(self.settings.auto_connect)
-        self.auto_conn_chk.setStyleSheet("border: none; color: #CBD5E1;")
-        self.auto_conn_chk.toggled.connect(self._on_auto_connect_toggled)
-
-        self.rate_badge = QLabel("Stream: 0.0 Hz")
-        self.rate_badge.setStyleSheet(
-            "color: #94A3B8; font-family: Consolas; font-weight: 700; border: none;"
-        )
-
-        sb_layout.addWidget(lbl_port)
-        sb_layout.addWidget(self.port_combo)
-        sb_layout.addWidget(self.refresh_ports_btn)
-        sb_layout.addWidget(lbl_baud)
-        sb_layout.addWidget(self.baud_combo)
-        sb_layout.addWidget(self.connect_btn)
-        sb_layout.addWidget(self.auto_conn_chk)
-        sb_layout.addStretch(1)
-        sb_layout.addWidget(self.rate_badge)
-
-        main_layout.addWidget(serial_bar)
-
-        # Tabs
-        self.tabs = QTabWidget()
-        main_layout.addWidget(self.tabs, 1)
-
-        self.tabs.addTab(self._build_mapper_tab(), "Channel Mapper (CH-1 – CH-7)")
+        # Stacked Workspace Pages
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._build_mapper_page())
         self.monitor_tab = MonitorCalibrationTab(self.settings)
         self.monitor_tab.calibrationUpdated.connect(self._save_global_only)
         self.monitor_tab.startCalibrationRequested.connect(self._start_calibration)
         self.monitor_tab.finishCalibrationRequested.connect(self._finish_calibration)
         self.monitor_tab.resetCalibrationRequested.connect(self._reset_calibration)
-        self.tabs.addTab(self.monitor_tab, "Monitor && Calibration")
-        self.tabs.addTab(self._build_settings_tab(), "Settings && Key Test")
+        self.stack.addWidget(self.monitor_tab)
+        self.stack.addWidget(self._build_settings_page())
 
-    def _build_mapper_tab(self) -> QWidget:
+        right_col.addWidget(self.stack, 1)
+        outer.addLayout(right_col, 1)
+
+    def _switch_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        titles = ("Channel Range Mapper (CH-1 – CH-7)", "Live Gimbals & Calibration", "Engine Settings & Key Test")
+        self.page_title_lbl.setText(titles[index])
+        for i, btn in enumerate(self._nav_btns):
+            active = i == index
+            btn.blockSignals(True)
+            btn.setChecked(active)
+            btn.blockSignals(False)
+            btn.setStyleSheet(
+                """
+                QPushButton {
+                    background-color: #241815;
+                    color: #FFA66B;
+                    border: 1px solid #FF6B2C;
+                    border-left: 4px solid #FF6B2C;
+                    border-radius: 8px;
+                    text-align: left;
+                    padding-left: 12px;
+                    font-weight: 800;
+                }
+                """
+                if active
+                else """
+                QPushButton {
+                    background-color: #181B24;
+                    color: #94A3B8;
+                    border: 1px solid transparent;
+                    border-radius: 8px;
+                    text-align: left;
+                    padding-left: 12px;
+                    font-weight: 600;
+                }
+                QPushButton:hover { background-color: #1F2330; color: #F8FAFC; }
+                """
+            )
+
+    def _build_mapper_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
         bar = QHBoxLayout()
-        bar.setSpacing(8)
+        bar.setSpacing(6)
         self._filter_btns: dict[str, QPushButton] = {}
         for key, text in (
             ("all", "All (7)"),
             ("sticks", "Sticks (1–4)"),
             ("switches", "Switches (5–7)"),
-            ("mapped", "Mapped Only"),
+            ("mapped", "Mapped"),
         ):
             btn = QPushButton(text)
             btn.setCheckable(True)
@@ -441,11 +513,11 @@ class MainWindow(QMainWindow):
         self._update_filter_styles()
 
         bar.addStretch(1)
-        tip = QLabel("Drag edges to resize • Drag pill to slide • Double-click pill to register key/mouse • Ctrl+S to Save")
-        tip.setStyleSheet("color: #64748B; font-size: 11px;")
+        tip = QLabel("Drag capsule edges to resize • Drag body to slide • Double-click to rebind • Ctrl+S Save")
+        tip.setStyleSheet("color: #6B7280; font-size: 11px;")
         bar.addWidget(tip)
 
-        collapse_all_btn = QPushButton("Collapse Empty")
+        collapse_all_btn = QPushButton("Fold Empty")
         collapse_all_btn.clicked.connect(self._collapse_unmapped)
         expand_all_btn = QPushButton("Expand All")
         expand_all_btn.clicked.connect(self._expand_all)
@@ -457,7 +529,7 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         container = QWidget()
         cards_layout = QVBoxLayout(container)
-        cards_layout.setContentsMargins(2, 2, 6, 2)
+        cards_layout.setContentsMargins(0, 2, 4, 2)
         cards_layout.setSpacing(8)
 
         for spec in CHANNEL_SPECS:
@@ -477,40 +549,42 @@ class MainWindow(QMainWindow):
         scroll.setWidget(container)
         layout.addWidget(scroll, 1)
 
-        # Bottom Selected-Binding Inspector Bar
+        # Bottom Selected-Binding Inspector Bar with Direct Color Swatches
         self.inspector = QFrame()
         self.inspector.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 10px; }"
+            "QFrame { background-color: #12141B; border: 1px solid #262A38; border-radius: 10px; }"
         )
         insp = QHBoxLayout(self.inspector)
-        insp.setContentsMargins(14, 8, 14, 8)
-        insp.setSpacing(8)
+        insp.setContentsMargins(12, 8, 12, 8)
+        insp.setSpacing(7)
 
-        self.insp_title = QLabel("Select any pill above to edit")
+        self.insp_title = QLabel("Select a pill to edit")
         self.insp_title.setStyleSheet("color: #94A3B8; font-weight: 700; border: none;")
         insp.addWidget(self.insp_title)
 
         self.insp_key_btn = QPushButton("Key: W")
-        self.insp_key_btn.setMinimumWidth(116)
-        self.insp_key_btn.setStyleSheet("background-color: #1E293B; color: #00F5BC; font-weight: 700;")
+        self.insp_key_btn.setMinimumWidth(112)
+        self.insp_key_btn.setStyleSheet(
+            "background-color: #1B1E28; color: #FFA66B; border-color: #FF6B2C; font-weight: 800;"
+        )
         self.insp_key_btn.clicked.connect(self._rebind_current_selected)
 
         self.insp_mode_combo = QComboBox()
         self.insp_mode_combo.addItem("Hold", "hold")
-        self.insp_mode_combo.addItem("Tap (Pulse)", "tap")
-        self.insp_mode_combo.setMinimumWidth(98)
+        self.insp_mode_combo.addItem("Tap", "tap")
+        self.insp_mode_combo.setMinimumWidth(72)
         self.insp_mode_combo.currentIndexChanged.connect(self._on_insp_edited)
 
         self.insp_tap_spin = QSpinBox()
         self.insp_tap_spin.setRange(15, 500)
         self.insp_tap_spin.setSuffix(" ms")
-        self.insp_tap_spin.setMinimumWidth(78)
+        self.insp_tap_spin.setMinimumWidth(74)
         self.insp_tap_spin.valueChanged.connect(self._on_insp_edited)
 
         self.insp_speed_spin = QSpinBox()
         self.insp_speed_spin.setRange(1, 60)
-        self.insp_speed_spin.setPrefix("Speed ")
-        self.insp_speed_spin.setMinimumWidth(92)
+        self.insp_speed_spin.setPrefix("Spd ")
+        self.insp_speed_spin.setMinimumWidth(78)
         self.insp_speed_spin.setVisible(False)
         self.insp_speed_spin.valueChanged.connect(self._on_insp_edited)
 
@@ -518,15 +592,14 @@ class MainWindow(QMainWindow):
         self.insp_expo_spin.setRange(1.0, 3.5)
         self.insp_expo_spin.setSingleStep(0.1)
         self.insp_expo_spin.setDecimals(1)
-        self.insp_expo_spin.setPrefix("Expo ")
-        self.insp_expo_spin.setMinimumWidth(86)
-        self.insp_expo_spin.setToolTip("Curve taper (1.0 = linear, 2.2+ = gentle center for cheap joysticks)")
+        self.insp_expo_spin.setPrefix("Exp ")
+        self.insp_expo_spin.setMinimumWidth(78)
         self.insp_expo_spin.setVisible(False)
         self.insp_expo_spin.valueChanged.connect(self._on_insp_edited)
 
-        self.insp_prop_chk = QCheckBox("Proportional")
+        self.insp_prop_chk = QCheckBox("Prop")
         self.insp_prop_chk.setStyleSheet("border: none;")
-        self.insp_prop_chk.setToolTip("Scale mouse speed smoothly based on stick deflection")
+        self.insp_prop_chk.setToolTip("Proportional stick-to-mouse speed")
         self.insp_prop_chk.setVisible(False)
         self.insp_prop_chk.toggled.connect(self._on_insp_edited)
 
@@ -534,28 +607,42 @@ class MainWindow(QMainWindow):
         self.insp_min_spin.setRange(RC_MIN, RC_MAX - 10)
         self.insp_min_spin.setSingleStep(10)
         self.insp_min_spin.setPrefix("Min ")
-        self.insp_min_spin.setMinimumWidth(90)
+        self.insp_min_spin.setMinimumWidth(84)
         self.insp_min_spin.valueChanged.connect(self._on_insp_edited)
 
         self.insp_max_spin = QSpinBox()
         self.insp_max_spin.setRange(RC_MIN + 10, RC_MAX)
         self.insp_max_spin.setSingleStep(10)
         self.insp_max_spin.setPrefix("Max ")
-        self.insp_max_spin.setMinimumWidth(90)
+        self.insp_max_spin.setMinimumWidth(84)
         self.insp_max_spin.valueChanged.connect(self._on_insp_edited)
 
-        self.insp_color_btn = QPushButton("Color")
-        self.insp_color_btn.clicked.connect(self._cycle_selected_color)
+        # Direct clickable color swatches
+        swatch_wrap = QWidget()
+        swatch_wrap.setStyleSheet("background: transparent;")
+        swatch_layout = QHBoxLayout(swatch_wrap)
+        swatch_layout.setContentsMargins(2, 0, 2, 0)
+        swatch_layout.setSpacing(4)
+        for hex_col in PALETTE_COLORS[:6]:
+            sbtn = QPushButton("")
+            sbtn.setFixedSize(16, 16)
+            sbtn.setCursor(Qt.CursorShape.PointingHandCursor)
+            sbtn.setStyleSheet(
+                f"QPushButton {{ background-color: {hex_col}; border: 1px solid #0B0C10; border-radius: 8px; padding: 0; }}"
+            )
+            sbtn.clicked.connect(lambda _c=False, hc=hex_col: self._set_selected_color(hc))
+            self._swatch_btns.append((hex_col, sbtn))
+            swatch_layout.addWidget(sbtn)
 
-        self.insp_enabled_chk = QCheckBox("Enabled")
+        self.insp_enabled_chk = QCheckBox("On")
         self.insp_enabled_chk.setStyleSheet("border: none;")
         self.insp_enabled_chk.toggled.connect(self._on_insp_edited)
 
-        self.insp_dup_btn = QPushButton("Duplicate")
+        self.insp_dup_btn = QPushButton("Dup")
         self.insp_dup_btn.clicked.connect(self._duplicate_current_selected)
 
-        self.insp_del_btn = QPushButton("Delete")
-        self.insp_del_btn.setStyleSheet("background-color: #2A1620; color: #FB7185; border-color: #881337;")
+        self.insp_del_btn = QPushButton("Del")
+        self.insp_del_btn.setStyleSheet("background-color: #2A161D; color: #FB7185; border-color: #881337;")
         self.insp_del_btn.clicked.connect(self._delete_current_selected)
 
         self._insp_controls = [
@@ -567,7 +654,7 @@ class MainWindow(QMainWindow):
             self.insp_prop_chk,
             self.insp_min_spin,
             self.insp_max_spin,
-            self.insp_color_btn,
+            swatch_wrap,
             self.insp_enabled_chk,
             self.insp_dup_btn,
             self.insp_del_btn,
@@ -580,25 +667,25 @@ class MainWindow(QMainWindow):
         self._sync_inspector()
         return page
 
-    def _build_settings_tab(self) -> QWidget:
+    def _build_settings_page(self) -> QWidget:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(6, 4, 6, 4)
+        layout.setSpacing(12)
 
         card = QFrame()
         card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+            "QFrame { background-color: #15171E; border: 1px solid #262A38; border-radius: 12px; }"
         )
         form = QVBoxLayout(card)
         form.setContentsMargins(18, 16, 18, 16)
         form.setSpacing(12)
 
-        hdr = QLabel("Engine & Safety Settings")
+        hdr = QLabel("Engine & Failsafe Configuration")
         hdr.setStyleSheet("color: #F8FAFC; font-size: 14px; font-weight: 700; border: none;")
         form.addWidget(hdr)
 
@@ -646,7 +733,7 @@ class MainWindow(QMainWindow):
         form.addWidget(self.repeat_held_chk)
 
         note_lbl = QLabel(
-            "• Remember: Receiver serial telemetry is muted on boot by default unless enabled in firmware or via TX D5 6-clicks."
+            "• Remember: Arduino Receiver serial telemetry starts muted unless enabled in firmware or via TX D5 6-clicks."
         )
         note_lbl.setWordWrap(True)
         note_lbl.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
@@ -656,7 +743,7 @@ class MainWindow(QMainWindow):
 
         test_card = QFrame()
         test_card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+            "QFrame { background-color: #15171E; border: 1px solid #262A38; border-radius: 12px; }"
         )
         tlayout = QVBoxLayout(test_card)
         tlayout.setContentsMargins(18, 16, 18, 16)
@@ -667,8 +754,8 @@ class MainWindow(QMainWindow):
         tlayout.addWidget(thdr)
 
         self.test_input = QLineEdit()
-        self.test_input.setPlaceholderText("Click here while OUTPUT is ACTIVE and move sticks/switches to test live output...")
-        self.test_input.setMinimumHeight(38)
+        self.test_input.setPlaceholderText("Click here while OUTPUT is ACTIVE and move sticks/switches to test live keys...")
+        self.test_input.setMinimumHeight(40)
         tlayout.addWidget(self.test_input)
 
         clear_btn = QPushButton("Clear Test Box")
@@ -678,37 +765,9 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(test_card)
 
-        compat_card = QFrame()
-        compat_card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
-        )
-        clayout = QVBoxLayout(compat_card)
-        clayout.setContentsMargins(18, 16, 18, 16)
-        clayout.setSpacing(10)
-
-        chdr = QLabel("Game Compatibility & Administrator Mode")
-        chdr.setStyleSheet("color: #F8FAFC; font-size: 13px; font-weight: 700; border: none;")
-        clayout.addWidget(chdr)
-
-        cinfo = QLabel(
-            "• Most DirectX / full-screen PC games require Administrator privileges (UIPI) so synthetic keyboard & mouse inputs are accepted.\n"
-            "• Closing this window (X) immediately stops background threads, releases all held keys, and closes the COM port cleanly."
-        )
-        cinfo.setWordWrap(True)
-        cinfo.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
-        clayout.addWidget(cinfo)
-
-        elev_btn = QPushButton("Running as Administrator ✓" if self._is_admin else "Restart as Administrator")
-        elev_btn.setEnabled(not self._is_admin)
-        elev_btn.setFixedWidth(220)
-        elev_btn.clicked.connect(self._restart_as_admin)
-        clayout.addWidget(elev_btn)
-
-        layout.addWidget(compat_card)
-
         credits_card = QFrame()
         credits_card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+            "QFrame { background-color: #15171E; border: 1px solid #262A38; border-radius: 12px; }"
         )
         crl = QVBoxLayout(credits_card)
         crl.setContentsMargins(18, 14, 18, 14)
@@ -717,7 +776,7 @@ class MainWindow(QMainWindow):
         cr_hdr.setStyleSheet("color: #F8FAFC; font-size: 13px; font-weight: 700; border: none;")
         crl.addWidget(cr_hdr)
         cr_txt = QLabel("• Author & Creator: ARKADIP\n• Co-developed with: Antigravity")
-        cr_txt.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
+        cr_txt.setStyleSheet("color: #9CA3AF; font-size: 11px; border: none;")
         crl.addWidget(cr_txt)
         layout.addWidget(credits_card)
 
@@ -758,7 +817,6 @@ class MainWindow(QMainWindow):
         )
 
     def restore_from_tray(self) -> None:
-        """Bring the existing application window back to front."""
         self.tray.hide()
         self.showNormal()
         self.activateWindow()
@@ -771,10 +829,10 @@ class MainWindow(QMainWindow):
         self.port_combo.blockSignals(True)
         self.port_combo.clear()
         if not ports:
-            self.port_combo.addItem("No COM Ports Found", "")
+            self.port_combo.addItem("No COM Ports", "")
         else:
             for p in ports:
-                self.port_combo.addItem(f"{p.device} — {p.description}", p.device)
+                self.port_combo.addItem(f"{p.device} ({p.description})", p.device)
             target = self.settings.serial_port if select_saved and self.settings.serial_port else current_data
             if target:
                 idx = self.port_combo.findData(target)
@@ -791,7 +849,7 @@ class MainWindow(QMainWindow):
                     background-color: #7F1D1D;
                     color: #FECACA;
                     border: 1px solid #DC2626;
-                    border-radius: 6px;
+                    border-radius: 8px;
                     font-weight: 800;
                 }
                 QPushButton:hover { background-color: #991B1B; color: #FFFFFF; }
@@ -802,13 +860,13 @@ class MainWindow(QMainWindow):
             self.connect_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #00D2A0;
-                    color: #042018;
-                    border: 1px solid #059669;
-                    border-radius: 6px;
+                    background-color: #FF6B2C;
+                    color: #FFFFFF;
+                    border: none;
+                    border-radius: 8px;
                     font-weight: 800;
                 }
-                QPushButton:hover { background-color: #1FF0BE; }
+                QPushButton:hover { background-color: #FF824D; }
                 """
             )
 
@@ -853,7 +911,6 @@ class MainWindow(QMainWindow):
 
     # --- Lifecycle & Shutdown ---
     def _confirm_save_if_dirty(self) -> bool:
-        """Ask user whether to save unsaved profile changes before switching or exiting."""
         if not self._dirty:
             return True
         name = self.settings.active_profile
@@ -935,14 +992,14 @@ class MainWindow(QMainWindow):
             self.save_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #B45309;
-                    color: #FEF3C7;
-                    border: 1px solid #F59E0B;
-                    border-radius: 6px;
+                    background-color: #9A3412;
+                    color: #FFEDD5;
+                    border: 1px solid #FF6B2C;
+                    border-radius: 7px;
                     padding: 5px 14px;
                     font-weight: 800;
                 }
-                QPushButton:hover { background-color: #D97706; color: #FFFFFF; }
+                QPushButton:hover { background-color: #C2410C; color: #FFFFFF; }
                 """
             )
         else:
@@ -950,14 +1007,14 @@ class MainWindow(QMainWindow):
             self.save_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #1E293B;
+                    background-color: #1B1E28;
                     color: #94A3B8;
-                    border: 1px solid #334155;
-                    border-radius: 6px;
+                    border: 1px solid #2A2E3D;
+                    border-radius: 7px;
                     padding: 5px 14px;
                     font-weight: 600;
                 }
-                QPushButton:hover { border-color: #00D2A0; color: #FFFFFF; }
+                QPushButton:hover { border-color: #FF6B2C; color: #FFFFFF; }
                 """
             )
 
@@ -968,10 +1025,10 @@ class MainWindow(QMainWindow):
         self.save_btn.setStyleSheet(
             """
             QPushButton {
-                background-color: #065F46;
-                color: #ECFDF5;
-                border: 1px solid #10B981;
-                border-radius: 6px;
+                background-color: #162A22;
+                color: #4ADE80;
+                border: 1px solid #22C55E;
+                border-radius: 7px;
                 padding: 5px 14px;
                 font-weight: 800;
             }
@@ -989,11 +1046,10 @@ class MainWindow(QMainWindow):
             self.master_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #065F46;
-                    color: #ECFDF5;
-                    border: 1px solid #10B981;
-                    border-radius: 8px;
-                    padding: 0 14px;
+                    background-color: #162A22;
+                    color: #4ADE80;
+                    border: 1px solid #22C55E;
+                    border-radius: 9px;
                     font-weight: 800;
                 }
                 """
@@ -1005,11 +1061,10 @@ class MainWindow(QMainWindow):
             self.master_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #7C2D12;
-                    color: #FFEDD5;
-                    border: 1px solid #F97316;
-                    border-radius: 8px;
-                    padding: 0 14px;
+                    background-color: #431407;
+                    color: #FDBA74;
+                    border: 1px solid #EA580C;
+                    border-radius: 9px;
                     font-weight: 800;
                 }
                 """
@@ -1071,7 +1126,6 @@ class MainWindow(QMainWindow):
             self._last_ui_output_enabled = out_enabled
             self._style_master_button()
 
-        # Sync disconnect button if serial link dropped unexpectedly
         if not snap.port_open and not self.port_combo.isEnabled():
             self._style_connect_button(False)
             self.port_combo.setEnabled(True)
@@ -1082,28 +1136,28 @@ class MainWindow(QMainWindow):
         if status_key != self._last_status_key:
             self._last_status_key = status_key
             if snap.port_open and snap.receiving_packets:
-                self.conn_badge.setText(f"● Connected ({snap.port_name})")
+                self.conn_badge.setText(f"● Live ({snap.port_name})")
                 self.conn_badge.setStyleSheet(
                     """
-                    background-color: #064E3B;
-                    color: #34D399;
-                    border: 1px solid #059669;
-                    border-radius: 14px;
-                    padding: 5px 12px;
+                    background-color: #162A22;
+                    color: #4ADE80;
+                    border: 1px solid #22C55E;
+                    border-radius: 7px;
+                    padding: 5px 8px;
                     font-weight: 700;
                     font-size: 11px;
                     """
                 )
             elif snap.port_open:
-                hint = "Muted (Click D5 x6 on TX)" if snap.telemetry_muted else "Waiting for [RCV] (D5 x6 on TX)..."
+                hint = "Muted (D5 x6 on TX)" if snap.telemetry_muted else "Waiting [RCV] (D5 x6)"
                 self.conn_badge.setText(f"◐ {snap.port_name}: {hint}")
                 self.conn_badge.setStyleSheet(
                     """
-                    background-color: #451A03;
-                    color: #FBBF24;
-                    border: 1px solid #D97706;
-                    border-radius: 14px;
-                    padding: 5px 12px;
+                    background-color: #2D1B12;
+                    color: #FDBA74;
+                    border: 1px solid #FF6B2C;
+                    border-radius: 7px;
+                    padding: 5px 8px;
                     font-weight: 700;
                     font-size: 11px;
                     """
@@ -1112,17 +1166,17 @@ class MainWindow(QMainWindow):
                 self.conn_badge.setText("○ Disconnected")
                 self.conn_badge.setStyleSheet(
                     """
-                    background-color: #1E293B;
+                    background-color: #0B0C10;
                     color: #94A3B8;
-                    border: 1px solid #334155;
-                    border-radius: 14px;
-                    padding: 5px 12px;
+                    border: 1px solid #2A2E3D;
+                    border-radius: 7px;
+                    padding: 5px 8px;
                     font-weight: 700;
                     font-size: 11px;
                     """
                 )
 
-        self.rate_badge.setText(f"Stream: {snap.packet_hz:4.1f} Hz")
+        self.rate_badge.setText(f"{snap.packet_hz:4.1f} Hz")
 
         logs = self.reader.pop_logs()
         if logs:
@@ -1140,7 +1194,7 @@ class MainWindow(QMainWindow):
                     self._selected_binding_id,
                 )
 
-        if self.tabs.currentIndex() == 1:
+        if self.stack.currentIndex() == 1:
             self.monitor_tab.update_snapshot(snap)
 
     # --- Profile Management ---
@@ -1170,16 +1224,32 @@ class MainWindow(QMainWindow):
     def _new_profile(self) -> None:
         if not self._confirm_save_if_dirty():
             return
-        name, ok = QInputDialog.getText(self, "New Profile", "Game / Profile name:")
+        name, ok = QInputDialog.getText(self, "New Empty Profile", "Game / Profile name:")
         name = name.strip()
         if not ok or not name:
             return
         if name in self.settings.profiles:
             QMessageBox.warning(self, "Duplicate Name", "A profile with this name already exists.")
             return
-        prof = Profile(name=name).ensure_all_channels()
-        self.settings.profiles[name] = prof
-        self.settings.active_profile = name
+        self._activate_created_profile(Profile(name=name).ensure_all_channels())
+
+    def _new_preset_profile(self, preset_type: str) -> None:
+        if not self._confirm_save_if_dirty():
+            return
+        default_name = "Starter WASD" if preset_type == "starter" else "Racing Preset"
+        name, ok = QInputDialog.getText(self, "New Preset Profile", "Game / Profile name:", text=default_name)
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in self.settings.profiles:
+            QMessageBox.warning(self, "Duplicate Name", "A profile with this name already exists.")
+            return
+        prof = build_default_profile(name) if preset_type == "starter" else build_racing_preset(name)
+        self._activate_created_profile(prof)
+
+    def _activate_created_profile(self, prof: Profile) -> None:
+        self.settings.profiles[prof.name] = prof
+        self.settings.active_profile = prof.name
         save_profile_file(prof)
         save_global_settings(self.settings)
         self._dirty = False
@@ -1200,17 +1270,7 @@ class MainWindow(QMainWindow):
             return
         cloned = Profile.from_dict(cur.to_dict())
         cloned.name = name
-        self.settings.profiles[name] = cloned
-        self.settings.active_profile = name
-        save_profile_file(cloned)
-        save_global_settings(self.settings)
-        self._dirty = False
-        self._sync_profile_dropdown()
-        self._selected_channel_id = None
-        self._selected_binding_id = None
-        self._refresh_all_cards()
-        self._sync_inspector()
-        self._update_save_button_state()
+        self._activate_created_profile(cloned)
 
     def _rename_profile(self) -> None:
         cur = self.settings.get_active_profile()
@@ -1275,15 +1335,7 @@ class MainWindow(QMainWindow):
             while prof.name in self.settings.profiles:
                 prof.name = f"{base} ({suffix})"
                 suffix += 1
-            self.settings.profiles[prof.name] = prof
-            self.settings.active_profile = prof.name
-            save_profile_file(prof)
-            save_global_settings(self.settings)
-            self._dirty = False
-            self._sync_profile_dropdown()
-            self._refresh_all_cards()
-            self._sync_inspector()
-            self._update_save_button_state()
+            self._activate_created_profile(prof)
         except Exception as exc:
             QMessageBox.critical(self, "Import Failed", f"Could not load profile JSON:\n{exc}")
 
@@ -1307,11 +1359,12 @@ class MainWindow(QMainWindow):
             btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #064E3B;
-                    color: #34D399;
-                    border: 1px solid #059669;
-                    border-radius: 6px;
+                    background-color: #241815;
+                    color: #FFA66B;
+                    border: 1px solid #FF6B2C;
+                    border-radius: 7px;
                     padding: 5px 12px;
+                    font-weight: 700;
                 }
                 """
                 if active
@@ -1495,21 +1548,28 @@ class MainWindow(QMainWindow):
         for w in self._insp_controls:
             w.setEnabled(has_sel)
         if b is None:
-            self.insp_title.setText("Select any pill above to edit")
+            self.insp_title.setText("Select a pill to edit")
             self.insp_mode_combo.setVisible(True)
             self.insp_tap_spin.setVisible(True)
             self.insp_speed_spin.setVisible(False)
             self.insp_expo_spin.setVisible(False)
             self.insp_prop_chk.setVisible(False)
+            for hc, sb in self._swatch_btns:
+                sb.setStyleSheet(
+                    f"QPushButton {{ background-color: {hc}; border: 1px solid #0B0C10; border-radius: 8px; padding: 0; }}"
+                )
             return
 
         spec = CHANNEL_SPECS[self._selected_channel_id - 1]
         is_mouse_move = is_mouse_move_action(b.key)
-        self.insp_title.setText(f"{spec.code} ({spec.name.split()[0]})")
-        self.insp_key_btn.setText(f"Key: {b.key}")
-        self.insp_color_btn.setStyleSheet(
-            f"background-color: {b.color}; color: #090F1D; font-weight: 800; border: none;"
-        )
+        self.insp_title.setText(f"{spec.code}")
+        self.insp_key_btn.setText(f"{b.key}")
+
+        for hc, sb in self._swatch_btns:
+            is_cur = hc.lower() == b.color.lower()
+            sb.setStyleSheet(
+                f"QPushButton {{ background-color: {hc}; border: {'2px solid #FFFFFF' if is_cur else '1px solid #0B0C10'}; border-radius: 8px; padding: 0; }}"
+            )
 
         self.insp_mode_combo.setVisible(not is_mouse_move)
         self.insp_tap_spin.setVisible(not is_mouse_move)
@@ -1567,15 +1627,11 @@ class MainWindow(QMainWindow):
         if self._selected_channel_id and self._selected_binding_id:
             self._on_binding_rebind(self._selected_channel_id, self._selected_binding_id)
 
-    def _cycle_selected_color(self) -> None:
+    def _set_selected_color(self, hex_col: str) -> None:
         b = self._find_binding(self._selected_channel_id, self._selected_binding_id)
         if b is None:
             return
-        try:
-            idx = (PALETTE_COLORS.index(b.color) + 1) % len(PALETTE_COLORS)
-        except ValueError:
-            idx = 0
-        b.color = PALETTE_COLORS[idx]
+        b.color = hex_col
         self._refresh_card(self._selected_channel_id)
         self._sync_inspector()
         self._mark_dirty()

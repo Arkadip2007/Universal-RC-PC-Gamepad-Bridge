@@ -1,4 +1,4 @@
-"""Live Mode-2 dual gimbal visualizer, aux switches, serial log, and axis calibration."""
+"""Live Mode-2 dual gimbal visualizer (Copper & Violet), aux badges, serial log, and calibration."""
 
 from __future__ import annotations
 
@@ -22,19 +22,26 @@ from app.serial_reader import ReceiverSnapshot
 
 
 class GimbalWidget(QWidget):
-    """Square RC stick visualizer plotting two 1000..2000 channels on X and Y axes."""
+    """Square RC stick visualizer with custom per-stick accent theme."""
 
-    def __init__(self, title: str, x_label: str, y_label: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        title: str,
+        x_label: str,
+        y_label: str,
+        accent_hex: str = "#FF6B2C",
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.title = title
         self.x_label = x_label
         self.y_label = y_label
+        self.accent_hex = accent_hex
         self._x_val = RC_CENTER
         self._y_val = RC_CENTER
-        self.setFixedSize(210, 224)
+        self.setFixedSize(214, 228)
 
     def set_values(self, x_val: int, y_val: int) -> None:
-        """Update live X/Y RC coordinates and repaint if changed."""
         if x_val != self._x_val or y_val != self._y_val:
             self._x_val = x_val
             self._y_val = y_val
@@ -44,22 +51,22 @@ class GimbalWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        p.setPen(QColor("#E2E8F0"))
+        p.setPen(QColor("#F1F5F9"))
         p.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         p.drawText(QRectF(0, 0, self.width(), 22), Qt.AlignmentFlag.AlignCenter, self.title)
 
         pad = 22.0
         box = QRectF(pad, 26.0, self.width() - 2 * pad, self.width() - 2 * pad)
-        p.setBrush(QColor("#090F1D"))
-        p.setPen(QPen(QColor("#1E293B"), 1.6))
-        p.drawRoundedRect(box, 14.0, 14.0)
+        p.setBrush(QColor("#0B0C10"))
+        p.setPen(QPen(QColor("#2A2E3D"), 1.6))
+        p.drawRoundedRect(box, 16.0, 16.0)
 
         cx, cy = box.center().x(), box.center().y()
-        p.setPen(QPen(QColor("#1E293B"), 1.0, Qt.PenStyle.DashLine))
+        p.setPen(QPen(QColor("#262A38"), 1.0, Qt.PenStyle.DashLine))
         p.drawLine(QPointF(box.left() + 8, cy), QPointF(box.right() - 8, cy))
         p.drawLine(QPointF(cx, box.top() + 8), QPointF(cx, box.bottom() - 8))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QPointF(cx, cy), 14.0, 14.0)
+        p.drawEllipse(QPointF(cx, cy), 15.0, 15.0)
 
         fx = (self._x_val - RC_MIN) / float(RC_MAX - RC_MIN)
         fy = 1.0 - (self._y_val - RC_MIN) / float(RC_MAX - RC_MIN)
@@ -67,17 +74,18 @@ class GimbalWidget(QWidget):
         px = box.left() + inset + fx * (box.width() - 2 * inset)
         py = box.top() + inset + fy * (box.height() - 2 * inset)
 
-        p.setPen(QPen(QColor("#00D2A0"), 2.0))
+        accent = QColor(self.accent_hex)
+        p.setPen(QPen(accent, 2.2))
         p.drawLine(QPointF(cx, cy), QPointF(px, py))
 
-        glow = QColor("#00D2A0")
-        glow.setAlpha(70)
+        glow = QColor(accent)
+        glow.setAlpha(75)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(glow)
-        p.drawEllipse(QPointF(px, py), 14.0, 14.0)
+        p.drawEllipse(QPointF(px, py), 14.5, 14.5)
 
-        p.setBrush(QColor("#00F5BC"))
-        p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+        p.setBrush(accent.lighter(120))
+        p.setPen(QPen(QColor("#FFFFFF"), 1.6))
         p.drawEllipse(QPointF(px, py), 7.5, 7.5)
 
         p.setPen(QColor("#94A3B8"))
@@ -104,25 +112,25 @@ class MonitorCalibrationTab(QWidget):
         self._calibrating = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
+        root.setContentsMargins(14, 10, 14, 10)
         root.setSpacing(12)
 
         telem_card = QFrame()
         telem_card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+            "QFrame { background-color: #15171E; border: 1px solid #262A38; border-radius: 12px; }"
         )
         telem_layout = QHBoxLayout(telem_card)
         telem_layout.setContentsMargins(18, 14, 18, 14)
         telem_layout.setSpacing(18)
 
-        self.left_gimbal = GimbalWidget("Left Stick (Mode 2)", "Yaw", "Thr")
-        self.right_gimbal = GimbalWidget("Right Stick (Mode 2)", "Roll", "Pitch")
+        self.left_gimbal = GimbalWidget("Left Stick (Mode 2)", "Yaw", "Thr", accent_hex="#FF6B2C")
+        self.right_gimbal = GimbalWidget("Right Stick (Mode 2)", "Roll", "Pitch", accent_hex="#8B5CF6")
 
         mid_col = QVBoxLayout()
         mid_col.setSpacing(10)
-        mid_title = QLabel("Aux Switches (CH5–CH7)")
+        mid_title = QLabel("Aux Switches & Serial Console")
         mid_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mid_title.setStyleSheet("color: #E2E8F0; font-size: 12px; font-weight: 700; border: none;")
+        mid_title.setStyleSheet("color: #F1F5F9; font-size: 12px; font-weight: 700; border: none;")
         mid_col.addWidget(mid_title)
 
         self._aux_labels: dict[int, QLabel] = {}
@@ -137,9 +145,9 @@ class MonitorCalibrationTab(QWidget):
             val_lbl.setFixedWidth(104)
             val_lbl.setStyleSheet(
                 """
-                background-color: #090F1D;
+                background-color: #0B0C10;
                 color: #94A3B8;
-                border: 1px solid #1E293B;
+                border: 1px solid #2A2E3D;
                 border-radius: 6px;
                 padding: 5px 8px;
                 font-family: Consolas;
@@ -154,19 +162,19 @@ class MonitorCalibrationTab(QWidget):
 
         self.serial_log = QPlainTextEdit()
         self.serial_log.setReadOnly(True)
-        self.serial_log.setMaximumBlockCount(100)
+        self.serial_log.setMaximumBlockCount(120)
         self.serial_log.setFixedHeight(104)
-        self.serial_log.setPlaceholderText("Arduino Serial logs ([RCV] status, Failsafe, D5 x6)...")
+        self.serial_log.setPlaceholderText("Live Arduino serial messages (TELEMETRY, Failsafe, D5 x6)...")
         self.serial_log.setStyleSheet(
             """
             QPlainTextEdit {
-                background-color: #090F1D;
+                background-color: #0B0C10;
                 color: #94A3B8;
-                border: 1px solid #1E293B;
-                border-radius: 6px;
+                border: 1px solid #2A2E3D;
+                border-radius: 8px;
                 font-family: Consolas;
                 font-size: 10px;
-                padding: 4px;
+                padding: 5px;
             }
             """
         )
@@ -179,7 +187,7 @@ class MonitorCalibrationTab(QWidget):
 
         cal_card = QFrame()
         cal_card.setStyleSheet(
-            "QFrame { background-color: #11192B; border: 1px solid #1E293B; border-radius: 12px; }"
+            "QFrame { background-color: #15171E; border: 1px solid #262A38; border-radius: 12px; }"
         )
         cal_layout = QVBoxLayout(cal_card)
         cal_layout.setContentsMargins(18, 14, 18, 14)
@@ -188,10 +196,9 @@ class MonitorCalibrationTab(QWidget):
         cal_hdr = QHBoxLayout()
         hdr_text = QVBoxLayout()
         t_lbl = QLabel("Analog Joystick Calibration & Deadzone (CH-1 to CH-4)")
-        t_lbl.setStyleSheet("color: #F1F5F9; font-size: 13px; font-weight: 700; border: none;")
+        t_lbl.setStyleSheet("color: #F8FAFC; font-size: 13px; font-weight: 700; border: none;")
         s_lbl = QLabel(
-            "Maps cheap/asymmetric joystick potentiometers (e.g. 1045..1950) cleanly to 1000..1500..2000 "
-            "with configurable center deadzone."
+            "Capture exact min, center, and max endpoints of cheap potentiometers and map them cleanly to 1000..1500..2000."
         )
         s_lbl.setStyleSheet("color: #94A3B8; font-size: 11px; border: none;")
         s_lbl.setWordWrap(True)
@@ -204,13 +211,14 @@ class MonitorCalibrationTab(QWidget):
         self.cal_btn.setStyleSheet(
             """
             QPushButton {
-                background-color: #00D2A0;
-                color: #042018;
+                background-color: #FF6B2C;
+                color: #FFFFFF;
+                border: none;
                 font-weight: 800;
-                border-radius: 7px;
+                border-radius: 8px;
                 padding: 0 16px;
             }
-            QPushButton:hover { background-color: #1FF0BE; }
+            QPushButton:hover { background-color: #FF824D; }
             """
         )
         self.cal_btn.clicked.connect(self._on_cal_clicked)
@@ -224,15 +232,15 @@ class MonitorCalibrationTab(QWidget):
         cal_layout.addLayout(cal_hdr)
 
         self.cal_banner = QLabel(
-            "Calibration Active: Leave both sticks centered briefly, then move BOTH sticks fully to every edge, then click 'Save Calibration'."
+            "Calibration Active: Keep both sticks centered for 1 second, then sweep BOTH sticks fully to every corner, then click 'Save Calibration'."
         )
         self.cal_banner.setVisible(False)
         self.cal_banner.setWordWrap(True)
         self.cal_banner.setStyleSheet(
             """
-            background-color: #064E3B;
-            color: #A7F3D0;
-            border: 1px solid #10B981;
+            background-color: #2D1B12;
+            color: #FDBA74;
+            border: 1px solid #FF6B2C;
             border-radius: 8px;
             padding: 8px 12px;
             font-size: 12px;
@@ -247,7 +255,7 @@ class MonitorCalibrationTab(QWidget):
         headers = ("Channel", "Raw Serial", "Calibrated (1000–2000)", "Captured Bounds", "Deadzone", "Invert")
         for col, h in enumerate(headers):
             hl = QLabel(h)
-            hl.setStyleSheet("color: #64748B; font-size: 11px; font-weight: 700; border: none;")
+            hl.setStyleSheet("color: #6B7280; font-size: 11px; font-weight: 700; border: none;")
             grid.addWidget(hl, 0, col)
 
         self._raw_lbls: dict[int, QLabel] = {}
@@ -261,11 +269,11 @@ class MonitorCalibrationTab(QWidget):
             cal = settings.calibrations[cid]
 
             ch_lbl = QLabel(f"{spec.code} · {spec.name}")
-            ch_lbl.setStyleSheet("color: #E2E8F0; font-size: 12px; font-weight: 600; border: none;")
+            ch_lbl.setStyleSheet("color: #F1F5F9; font-size: 12px; font-weight: 600; border: none;")
             raw_lbl = QLabel("1500")
             raw_lbl.setStyleSheet("color: #94A3B8; font-family: Consolas; border: none;")
             rc_lbl = QLabel("1500")
-            rc_lbl.setStyleSheet("color: #00F5BC; font-family: Consolas; font-weight: 700; border: none;")
+            rc_lbl.setStyleSheet("color: #FFA66B; font-family: Consolas; font-weight: 700; border: none;")
             bnd_lbl = QLabel(self._format_bounds(cal))
             bnd_lbl.setStyleSheet("color: #94A3B8; font-family: Consolas; font-size: 11px; border: none;")
 
@@ -302,7 +310,6 @@ class MonitorCalibrationTab(QWidget):
         return f"[{cal.raw_min} .. {cal.raw_center} .. {cal.raw_max}]"
 
     def append_log_lines(self, lines: list[str]) -> None:
-        """Append diagnostic serial log lines safely."""
         for line in lines:
             self.serial_log.appendPlainText(line)
 
@@ -313,7 +320,6 @@ class MonitorCalibrationTab(QWidget):
             self.finishCalibrationRequested.emit()
 
     def set_calibrating(self, active: bool) -> None:
-        """Update UI state while calibration wizard is recording extremes."""
         self._calibrating = active
         self.cal_banner.setVisible(active)
         self.cal_btn.setText("Save Calibration" if active else "Start Calibration")
@@ -321,10 +327,11 @@ class MonitorCalibrationTab(QWidget):
             self.cal_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #F59E0B;
-                    color: #1F1200;
+                    background-color: #8B5CF6;
+                    color: #FFFFFF;
+                    border: none;
                     font-weight: 800;
-                    border-radius: 7px;
+                    border-radius: 8px;
                     padding: 0 16px;
                 }
                 """
@@ -333,13 +340,14 @@ class MonitorCalibrationTab(QWidget):
             self.cal_btn.setStyleSheet(
                 """
                 QPushButton {
-                    background-color: #00D2A0;
-                    color: #042018;
+                    background-color: #FF6B2C;
+                    color: #FFFFFF;
+                    border: none;
                     font-weight: 800;
-                    border-radius: 7px;
+                    border-radius: 8px;
                     padding: 0 16px;
                 }
-                QPushButton:hover { background-color: #1FF0BE; }
+                QPushButton:hover { background-color: #FF824D; }
                 """
             )
 
@@ -352,7 +360,6 @@ class MonitorCalibrationTab(QWidget):
         self.calibrationUpdated.emit()
 
     def refresh_calibration_fields(self) -> None:
-        """Sync UI labels and spinboxes from settings.calibrations."""
         for cid in range(1, 5):
             cal = self._settings.calibrations[cid]
             self._bounds_lbls[cid].setText(self._format_bounds(cal))
@@ -364,8 +371,6 @@ class MonitorCalibrationTab(QWidget):
             self._inv_checks[cid].blockSignals(False)
 
     def update_snapshot(self, snap: ReceiverSnapshot) -> None:
-        """Update live Mode-2 gimbals, aux switch badges, and raw/calibrated readouts."""
-        # Left Stick = Yaw (CH-2 X) + Throttle (CH-1 Y); Right Stick = Roll (CH-4 X) + Pitch (CH-3 Y)
         self.left_gimbal.set_values(snap.channels.get(2, RC_CENTER), snap.channels.get(1, RC_CENTER))
         self.right_gimbal.set_values(snap.channels.get(4, RC_CENTER), snap.channels.get(3, RC_CENTER))
 
@@ -375,9 +380,9 @@ class MonitorCalibrationTab(QWidget):
             lbl.setText(f"{'ON' if is_on else 'OFF'} ({val})")
             lbl.setStyleSheet(
                 f"""
-                background-color: {'#064E3B' if is_on else '#090F1D'};
-                color: {'#34D399' if is_on else '#94A3B8'};
-                border: 1px solid {'#059669' if is_on else '#1E293B'};
+                background-color: {'#2D1B12' if is_on else '#0B0C10'};
+                color: {'#FFA66B' if is_on else '#94A3B8'};
+                border: 1px solid {'#FF6B2C' if is_on else '#2A2E3D'};
                 border-radius: 6px;
                 padding: 5px 8px;
                 font-family: Consolas;
