@@ -1,15 +1,15 @@
-# Version 1: Xbox 360 Virtual Gamepad + Keyboard Fallback (Terminal)
+# Version 2: Keyboard Dynamic Repeat + Analog Mouse Bridge (Terminal)
 
-This is the very first version built for bridging the RC Receiver over USB serial to Windows.
+This is the second version where Xbox/ViGEmBus was removed in favor of pure native Windows Keyboard and Mouse control (no extra driver required).
 
-## What is inside:
-- `rc_gamepad.py`: Emulates a virtual Xbox 360 controller via ViGEmBus (`pyvjoystick`), or falls back to Keyboard (`WASD` + Arrow keys) if the driver is not installed. Includes interactive COM port selection.
-- `ViGEmBus_Setup.exe`: Official ViGEmBus driver installer required for genuine Xbox 360 Gamepad mode (`joy.cpl`).
-- `Run_Version_1.bat`: 1-click Administrator launcher.
+## Key Improvements over Version 1:
+- **Left Stick (`WASD`) Dynamic Repeat:** Holding the stick forward continuously types (`wwwwww...`), with typing speed increasing smoothly the further the stick is pushed (`KeyRepeatManager`).
+- **Right Stick Analog Mouse with Expo Curve:** Converts Pitch & Roll into smooth mouse cursor movement with an exponential curve (`expo=2.4`) to tame sensitive/cheap joystick potentiometers.
+- **Mouse Clicks:** `SW1 (CH5)` = Left Click, `SW2 (CH6)` = Right Click.
 
-## How to Run:
-1. (Optional, for Xbox 360 mode) Double-click `ViGEmBus_Setup.exe` and install the driver.
-2. Double-click `Run_Version_1.bat` and select your Arduino COM port.
+## Files:
+- `rc_gamepad.py`: Terminal bridge script.
+- `Run_Version_2.bat`: 1-click Administrator launcher.
 
 ## Credits & Attribution
 

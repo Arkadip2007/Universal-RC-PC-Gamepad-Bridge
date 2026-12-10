@@ -1,11 +1,18 @@
 """
 ==============================================================================
-RC Receiver to Windows Gamepad Bridge
+RC Receiver to Windows Keyboard & Mouse Bridge
 ==============================================================================
 Author: ARKADIP | Co-developed with Antigravity
 Hardware: Arduino Nano / Uno running RC Receiver Firmware
 Input Serial Stream Format:
   [RCV] T:1000 | Y:1500 | P:1500 | R:1500 | CH5:0 | CH6:0 | CH7:0
+
+Controls:
+  - Left Stick Vertical   (Throttle) : W (Up) / S (Down) with Dynamic Repeat
+  - Left Stick Horizontal (Yaw)      : A (Left) / D (Right) with Dynamic Repeat
+  - Right Stick           (Pitch/Roll): Smooth Analog Mouse Movement
+  - SW1 (CH5)                        : Left Mouse Click (Click & Drag)
+  - SW2 (CH6)                        : Right Mouse Click
 ==============================================================================
 """
 
@@ -14,40 +21,21 @@ import os
 import re
 import time
 import argparse
+import ctypes
 import serial
 import serial.tools.list_ports
+import pydirectinput
 
-# Patch VGamepad.__del__ to prevent unhandled AttributeError on failed init
-try:
-    import pyvjoystick.vigem.device as dev
-    _old_del = dev.VGamepad.__del__
-    def _safe_del(self):
-        if hasattr(self, '_bus_pointer') and hasattr(self, '_device_pointer'):
-            try:
-                _old_del(self)
-            except Exception:
-                pass
-    dev.VGamepad.__del__ = _safe_del
-except Exception:
-    pass
+# Disable failsafe to allow mouse movement near screen edges
+pydirectinput.FAILSAFE = False
+pydirectinput.PAUSE = 0.001
 
-# Check for pyvjoystick (Xbox 360 Controller emulation via ViGEmBus)
-VIGEM_AVAILABLE = False
-try:
-    from pyvjoystick.vigem import VX360Gamepad, XUSB_BUTTON
-    VIGEM_AVAILABLE = True
-except Exception:
-    VIGEM_AVAILABLE = False
-
-# Check for pydirectinput (Keyboard emulation fallback)
-DIRECTINPUT_AVAILABLE = False
-try:
-    import pydirectinput
-    pydirectinput.PAUSE = 0.001
-    pydirectinput.FAILSAFE = False
-    DIRECTINPUT_AVAILABLE = True
-except Exception:
-    DIRECTINPUT_AVAILABLE = False
+# Windows native mouse event constants
+MOUSEEVENTF_MOVE = 0x0001
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
 
 # Telemetry regex matching the receiver output format
 TELEMETRY_REGEX = re.compile(
@@ -62,7 +50,7 @@ TELEMETRY_REGEX = re.compile(
 
 
 def get_available_ports():
-    """Returns a list of available serial ports."""
+    """Returns a list of available serial COM ports."""
     return list(serial.tools.list_ports.comports())
 
 
@@ -148,179 +136,205 @@ def prompt_select_port(preselected_port=None):
             print("[!] Invalid input. Try again.")
 
 
-def scale_stick(value, center=1500, deadzone=30, invert=False):
+class KeyRepeatManager:
     """
-    Scales 1000 - 2000 us RC pulse to -1.0 to +1.0 float with deadzone.
+    Handles key typing with dynamic repeat rate based on stick deflection.
+    - Tap: single keypress immediately
+    - Hold: repeats continuously
+    - Deeper stick deflection: faster typing speed (wwwwww...)
     """
-    diff = value - center
-    if abs(diff) <= deadzone:
-        return 0.0
+    def __init__(self, key, min_interval=0.035, max_interval=0.35, expo=1.6):
+        self.key = key
+        self.min_interval = min_interval
+        self.max_interval = max_interval
+        self.expo = expo
+        self.is_active = False
+        self.last_press_time = 0.0
 
-    sign = 1.0 if diff > 0 else -1.0
-    effective_range = 500.0 - deadzone
-    normalized = (abs(diff) - deadzone) / effective_range
-    normalized = max(0.0, min(1.0, normalized))
-    res = sign * normalized
-    return -res if invert else res
+    def update(self, intensity, now):
+        """
+        intensity: float from 0.0 (inside deadzone) to 1.0 (full deflection)
+        """
+        if intensity <= 0.0:
+            self.is_active = False
+            return False
 
-
-class GamepadController:
-    """Manages virtual Xbox 360 controller emulation via ViGEmBus."""
-
-    def __init__(self):
-        if not VIGEM_AVAILABLE:
-            raise RuntimeError("pyvjoystick library not found!")
-        try:
-            self.pad = VX360Gamepad()
-            print("[✓] Virtual Xbox 360 Controller connected!")
-            print("    -> Games recognize a genuine Xbox 360 Gamepad.")
-            print("    -> Zero keyboard/mouse interference.")
-        except Exception as e:
-            raise RuntimeError(
-                f"ViGEmBus Driver not installed!\n"
-                f"    To enable true Xbox 360 Gamepad mode, double-click\n"
-                f"    'ViGEmBus_Setup.exe' in this folder and click Install.\n"
-                f"    (Driver error: {e})"
-            )
-
-    def update(self, t, y, p, r, ch5, ch6, ch7, invert_pitch=False, invert_roll=False):
-        # Throttle (T: 1000-2000) -> Left Stick Y (-1.0 to +1.0)
-        # Yaw (Y: 1000-2000)      -> Left Stick X (-1.0 to +1.0)
-        # Pitch (P: 1000-2000)    -> Right Stick Y (-1.0 to +1.0)
-        # Roll (R: 1000-2000)     -> Right Stick X (-1.0 to +1.0)
-        lx = scale_stick(y, center=1500, deadzone=25)
-        ly = scale_stick(t, center=1500, deadzone=25)
-        rx = scale_stick(r, center=1500, deadzone=25, invert=invert_roll)
-        ry = scale_stick(p, center=1500, deadzone=25, invert=invert_pitch)
-
-        self.pad.left_joystick_float(lx, ly)
-        self.pad.right_joystick_float(rx, ry)
-
-        # Buttons
-        if ch5:
-            self.pad.press_button(XUSB_BUTTON.XUSB_GAMEPAD_A)
-        else:
-            self.pad.release_button(XUSB_BUTTON.XUSB_GAMEPAD_A)
-
-        if ch6:
-            self.pad.press_button(XUSB_BUTTON.XUSB_GAMEPAD_B)
-        else:
-            self.pad.release_button(XUSB_BUTTON.XUSB_GAMEPAD_B)
-
-        if ch7:
-            self.pad.press_button(XUSB_BUTTON.XUSB_GAMEPAD_X)
-        else:
-            self.pad.release_button(XUSB_BUTTON.XUSB_GAMEPAD_X)
-
-        self.pad.update()
-        return lx, ly, rx, ry
-
-
-class KeyboardController:
-    """
-    Fallback Keyboard Controller.
-    Prevents holding keys down when stick is idle/resting.
-    """
-
-    def __init__(self):
-        if not DIRECTINPUT_AVAILABLE:
-            raise RuntimeError("pydirectinput library not found!")
-        print("[*] Running in Keyboard Emulation Mode.")
-        print("    [NOTE] Double-click 'ViGEmBus_Setup.exe' to enable true Xbox Gamepad mode.")
-        self.pressed_keys = set()
-
-    def _sync_key(self, key, should_press):
-        if should_press and key not in self.pressed_keys:
+        # First trigger when exiting deadzone
+        if not self.is_active:
             try:
-                pydirectinput.keyDown(key)
-                self.pressed_keys.add(key)
+                pydirectinput.press(self.key)
             except Exception:
                 pass
-        elif not should_press and key in self.pressed_keys:
+            self.is_active = True
+            self.last_press_time = now
+            return True
+
+        # Calculate repeat interval using exponential taper
+        tapered = intensity ** self.expo
+        interval = self.max_interval - (self.max_interval - self.min_interval) * tapered
+
+        if now - self.last_press_time >= interval:
             try:
-                pydirectinput.keyUp(key)
-                self.pressed_keys.discard(key)
+                pydirectinput.press(self.key)
             except Exception:
                 pass
+            self.last_press_time = now
+            return True
 
-    def update(self, t, y, p, r, ch5, ch6, ch7, invert_pitch=False, invert_roll=False):
-        # Yaw -> A / D
-        self._sync_key('a', y < 1350)
-        self._sync_key('d', y > 1650)
+        return False
 
-        # Throttle -> W (Accelerate)
-        # Never press S when throttle is at bottom resting position (T <= 1200)
-        self._sync_key('w', t > 1650)
-        self._sync_key('s', 1250 < t < 1400)
 
-        # Pitch -> Up / Down
-        self._sync_key('up', p > 1650 if not invert_pitch else p < 1350)
-        self._sync_key('down', p < 1350 if not invert_pitch else p > 1650)
+class KeyboardWASDController:
+    """
+    Maps Left Stick (Throttle & Yaw) to W, S, A, D with dynamic repeat rate.
+    """
+    def __init__(self, center=1500, deadzone=60):
+        self.center = center
+        self.deadzone = deadzone
+        self.key_w = KeyRepeatManager('w')
+        self.key_s = KeyRepeatManager('s')
+        self.key_a = KeyRepeatManager('a')
+        self.key_d = KeyRepeatManager('d')
 
-        # Roll -> Left / Right
-        self._sync_key('left', r < 1350 if not invert_roll else r > 1650)
-        self._sync_key('right', r > 1650 if not invert_roll else r < 1350)
+    def _calc_intensity(self, val, target_up):
+        """
+        target_up = True for value > center (W or D)
+        target_up = False for value < center (S or A)
+        """
+        diff = (val - self.center) if target_up else (self.center - val)
+        if diff <= self.deadzone:
+            return 0.0
+        ratio = (diff - self.deadzone) / (500.0 - self.deadzone)
+        return max(0.0, min(1.0, ratio))
 
-        # Action keys
-        self._sync_key('space', bool(ch5))
-        self._sync_key('shift', bool(ch6))
-        self._sync_key('e', bool(ch7))
+    def update(self, throttle, yaw, now):
+        # Throttle -> W (Up) / S (Down)
+        int_w = self._calc_intensity(throttle, target_up=True)
+        int_s = self._calc_intensity(throttle, target_up=False)
 
-        lx = (y - 1500) / 500.0
-        ly = (t - 1500) / 500.0
-        rx = (r - 1500) / 500.0
-        ry = (p - 1500) / 500.0
-        return lx, ly, rx, ry
+        # Yaw -> D (Right) / A (Left)
+        int_d = self._calc_intensity(yaw, target_up=True)
+        int_a = self._calc_intensity(yaw, target_up=False)
 
-    def release_all(self):
-        for key in list(self.pressed_keys):
-            try:
-                pydirectinput.keyUp(key)
-            except Exception:
-                pass
-        self.pressed_keys.clear()
+        fired_w = self.key_w.update(int_w, now)
+        fired_s = self.key_s.update(int_s, now)
+        fired_a = self.key_a.update(int_a, now)
+        fired_d = self.key_d.update(int_d, now)
+
+        active = []
+        if int_w > 0: active.append(f"W({int_w*100:.0f}%)")
+        if int_s > 0: active.append(f"S({int_s*100:.0f}%)")
+        if int_a > 0: active.append(f"A({int_a*100:.0f}%)")
+        if int_d > 0: active.append(f"D({int_d*100:.0f}%)")
+        return " ".join(active) if active else "None"
+
+
+class MouseController:
+    """
+    Maps Right Stick (Pitch & Roll) to smooth analog mouse movement with
+    exponential curve tapering to tame sensitive/cheap joysticks.
+    """
+    def __init__(self, center=1500, deadzone=50, max_speed=26.0, expo=2.4):
+        self.center = center
+        self.deadzone = deadzone
+        self.max_speed = max_speed
+        self.expo = expo
+        self.accum_x = 0.0
+        self.accum_y = 0.0
+        self.prev_sw1 = False
+        self.prev_sw2 = False
+
+    def _calc_speed(self, val):
+        diff = val - self.center
+        if abs(diff) <= self.deadzone:
+            return 0.0
+        sign = 1.0 if diff > 0 else -1.0
+        ratio = (abs(diff) - self.deadzone) / (500.0 - self.deadzone)
+        ratio = max(0.0, min(1.0, ratio))
+        # Exponential taper curve (soft around center, responsive at full deflection)
+        tapered = ratio ** self.expo
+        return sign * tapered * self.max_speed
+
+    def update(self, roll, pitch, sw1, sw2, invert_y=False):
+        # Roll (R): Horizontal movement (Right is +, Left is -)
+        speed_x = self._calc_speed(roll)
+
+        # Pitch (P): Vertical movement (Up is +, Down is -)
+        # In Windows coordinates, Up is negative Y (-dy)
+        speed_y = self._calc_speed(pitch)
+        if not invert_y:
+            speed_y = -speed_y
+
+        # Sub-pixel accumulator for smooth motion
+        self.accum_x += speed_x
+        self.accum_y += speed_y
+
+        dx = int(self.accum_x)
+        dy = int(self.accum_y)
+
+        self.accum_x -= dx
+        self.accum_y -= dy
+
+        if dx != 0 or dy != 0:
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_MOVE, dx, dy, 0, 0)
+
+        # Mouse Clicks via SW1 (Left Click) and SW2 (Right Click)
+        if sw1 != self.prev_sw1:
+            if sw1:
+                ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            else:
+                ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            self.prev_sw1 = sw1
+
+        if sw2 != self.prev_sw2:
+            if sw2:
+                ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0)
+            else:
+                ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+            self.prev_sw2 = sw2
+
+        return dx, dy
+
+    def release_buttons(self):
+        if self.prev_sw1:
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            self.prev_sw1 = False
+        if self.prev_sw2:
+            ctypes.windll.user32.mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0)
+            self.prev_sw2 = False
 
 
 def main():
-    parser = argparse.ArgumentParser(description="RC Receiver to Windows Gamepad Bridge")
+    parser = argparse.ArgumentParser(description="RC Receiver to Windows Keyboard & Mouse Bridge")
     parser.add_argument("--port", type=str, default=None, help="COM Port (e.g. COM5)")
     parser.add_argument("--baud", type=int, default=115200, help="Baud rate (default: 115200)")
-    parser.add_argument("--mode", type=str, choices=["xbox", "keyboard", "auto"], default="auto",
-                        help="Mode: xbox (recommended), keyboard, or auto")
-    parser.add_argument("--invert-pitch", action="store_true", help="Invert pitch axis")
-    parser.add_argument("--invert-roll", action="store_true", help="Invert roll axis")
+    parser.add_argument("--mouse-speed", type=float, default=26.0, help="Max mouse speed (default: 26.0)")
+    parser.add_argument("--expo", type=float, default=2.4, help="Exponential curve taper (default: 2.4)")
+    parser.add_argument("--deadzone", type=int, default=50, help="Joystick center deadzone (default: 50)")
+    parser.add_argument("--invert-mouse-y", action="store_true", help="Invert mouse Y axis")
     args = parser.parse_args()
 
     # Enable ANSI escape processing
     os.system("")
 
     print("=" * 65)
-    print("      UNIVERSAL RC RECEIVER -> WINDOWS GAMEPAD BRIDGE")
+    print("      UNIVERSAL RC RECEIVER -> KEYBOARD & MOUSE BRIDGE")
     print("                                                       \033[90mby ARKADIP\033[0m")
+    print("=" * 65)
+    print(" Controls:")
+    print("   * Left Stick  : W, S, A, D (Hold to repeat, dynamic speed)")
+    print("   * Right Stick : Mouse Cursor Movement (Smooth Expo Curve)")
+    print("   * SW1 (CH5)   : Mouse Left Click (Click / Drag)")
+    print("   * SW2 (CH6)   : Mouse Right Click")
     print("=" * 65)
 
     # 1. Interactive Port Selection
     port = prompt_select_port(args.port)
     baud = args.baud
 
-    # 2. Controller Mode Setup
-    controller = None
-    selected_mode = args.mode
-
-    if selected_mode in ("auto", "xbox"):
-        try:
-            controller = GamepadController()
-            selected_mode = "xbox"
-        except Exception as e:
-            print(f"\n[!] Xbox Gamepad mode not active:\n    {e}\n")
-            if args.mode == "xbox":
-                sys.exit(1)
-            print("[*] Switching to Keyboard Emulation Mode...\n")
-            controller = KeyboardController()
-            selected_mode = "keyboard"
-    else:
-        controller = KeyboardController()
-        selected_mode = "keyboard"
+    # 2. Controllers
+    keyboard_ctrl = KeyboardWASDController(center=1500, deadzone=args.deadzone)
+    mouse_ctrl = MouseController(center=1500, deadzone=args.deadzone, max_speed=args.mouse_speed, expo=args.expo)
 
     # 3. Serial Port Connection
     print(f"\n[*] Connecting to {port} @ {baud} baud...")
@@ -334,6 +348,7 @@ def main():
         sys.exit(1)
 
     print("\n[*] Telemetry stream active.")
+    print("    [Tip] Open Notepad or any app to test typing and mouse movement.")
     print("    [Tip] Press Ctrl + C to exit safely.\n")
 
     packet_count = 0
@@ -366,31 +381,31 @@ def main():
             ch6 = int(match.group('ch6'))
             ch7 = int(match.group('ch7'))
 
-            # Update Virtual Gamepad / Keyboard
-            controller.update(
-                t, y, p, r, ch5, ch6, ch7,
-                invert_pitch=args.invert_pitch,
-                invert_roll=args.invert_roll
-            )
+            now = time.time()
+
+            # Update Keyboard (WASD) with dynamic repeat
+            active_keys = keyboard_ctrl.update(t, y, now)
+
+            # Update Mouse Movement & Clicks
+            dx, dy = mouse_ctrl.update(r, p, ch5, ch6, invert_y=args.invert_mouse_y)
 
             packet_count += 1
-            now = time.time()
             if now - fps_start_time >= 1.0:
                 fps = packet_count / (now - fps_start_time)
                 packet_count = 0
                 fps_start_time = now
 
-            # Compact single-line display to prevent line wrapping / scrolling
+            # Compact single-line status monitor
             if now - last_ui_time >= 0.08:
                 last_ui_time = now
-                sw1_tag = "ON " if ch5 else "OFF"
-                sw2_tag = "ON " if ch6 else "OFF"
-                sw7_tag = "ON " if ch7 else "OFF"
+                sw1_tag = "CLK" if ch5 else "---"
+                sw2_tag = "CLK" if ch6 else "---"
 
                 status_line = (
-                    f"\r[{selected_mode.upper():4s} {fps:4.1f}Hz] "
-                    f"T:{t:4d} Y:{y:4d} P:{p:4d} R:{r:4d} | "
-                    f"SW1:{sw1_tag} SW2:{sw2_tag} DUAL:{sw7_tag}   "
+                    f"\r[{fps:4.1f}Hz] "
+                    f"Keys: [{active_keys:^12s}] | "
+                    f"Mouse: [X:{dx:+2d} Y:{dy:+2d}] | "
+                    f"L-Btn:{sw1_tag} R-Btn:{sw2_tag}   "
                 )
                 sys.stdout.write(status_line)
                 sys.stdout.flush()
@@ -398,13 +413,12 @@ def main():
     except KeyboardInterrupt:
         print("\n\n[*] Stopped by user.")
     finally:
-        if isinstance(controller, KeyboardController):
-            controller.release_all()
+        mouse_ctrl.release_buttons()
         try:
             ser.close()
         except Exception:
             pass
-        print("[✓] Clean exit: inputs released and port closed.")
+        print("[✓] Clean exit: Serial port closed.")
 
 
 if __name__ == "__main__":
