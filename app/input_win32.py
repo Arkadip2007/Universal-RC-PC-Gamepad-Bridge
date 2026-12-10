@@ -135,7 +135,6 @@ _KEY_LOOKUP.update({
 
 
 def normalize_key_spec(spec: str) -> str:
-    """Normalize a key, combo, or mouse action spec cleanly."""
     parts = [p.strip() for p in spec.split("+") if p.strip()]
     if not parts:
         return "W"
@@ -144,22 +143,18 @@ def normalize_key_spec(spec: str) -> str:
 
 
 def split_combo(spec: str) -> list[str]:
-    """Split a key or combo spec into ordered canonical token names."""
     return [p.strip() for p in normalize_key_spec(spec).split("+") if p.strip()]
 
 
 def is_mouse_move_action(spec: str) -> bool:
-    """Return True if the action represents continuous directional mouse movement."""
     return normalize_key_spec(spec) in MOUSE_MOVE_DIRS
 
 
 def is_mouse_scroll_action(spec: str) -> bool:
-    """Return True if the action represents a mouse scroll wheel notch."""
     return normalize_key_spec(spec) in MOUSE_SCROLL_DIRS
 
 
 def is_vk_down(key_name: str) -> bool:
-    """Return True if the specified single key is currently physically held down."""
     vk = KEY_NAME_TO_VK.get(_KEY_LOOKUP.get(key_name.lower(), key_name))
     if vk is None:
         return False
@@ -167,13 +162,11 @@ def is_vk_down(key_name: str) -> bool:
 
 
 def resolve_pydirectinput_key(token: str) -> str | None:
-    """Convert canonical UI key token into a PyDirectInput key name."""
     canon = _KEY_LOOKUP.get(token.lower(), token)
     return KEY_NAME_TO_PDI.get(canon)
 
 
 def send_mouse_move(dx: int, dy: int) -> None:
-    """Inject relative mouse movement via user32.mouse_event."""
     if dx == 0 and dy == 0:
         return
     _user32.mouse_event(
@@ -186,7 +179,6 @@ def send_mouse_move(dx: int, dy: int) -> None:
 
 
 def send_tokens(tokens: Iterable[str], press: bool) -> None:
-    """Press or release keyboard keys via PyDirectInput and mouse actions via mouse_event."""
     token_list = list(tokens)
     if not press:
         token_list = list(reversed(token_list))
@@ -213,7 +205,6 @@ def send_tokens(tokens: Iterable[str], press: bool) -> None:
 
 
 def is_running_as_admin() -> bool:
-    """Return True if the current process holds Administrator privileges."""
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
@@ -221,7 +212,6 @@ def is_running_as_admin() -> bool:
 
 
 def launch_elevated_copy() -> bool:
-    """Launch an elevated (Administrator) instance of the app via UAC prompt."""
     if getattr(sys, "frozen", False):
         exe = sys.executable
         params = ""

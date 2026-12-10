@@ -1,6 +1,6 @@
 {
   "name": "Default",
-  "description": "Starter 7-channel profile (Left Stick WASD, Right Stick Smooth Mouse, SW1/SW2 Clicks)",
+  "description": "Starter 7-channel profile (Left Stick WASD, Right Stick Curve Mouse, SW1/SW2 Clicks)",
   "channels": {
     "1": {
       "channel_id": 1,
@@ -12,12 +12,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#FF6B2C",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
           "enabled": true,
-          "id": "1b66188a"
+          "id": "1f619b67"
         },
         {
           "key": "S",
@@ -25,12 +47,34 @@
           "max_val": 1420,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#F59E0B",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
           "enabled": true,
-          "id": "19be62ef"
+          "id": "643d32f9"
         }
       ]
     },
@@ -44,12 +88,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#FF6B2C",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
           "enabled": true,
-          "id": "96b4caad"
+          "id": "90aacb40"
         },
         {
           "key": "A",
@@ -57,12 +123,34 @@
           "max_val": 1420,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#F59E0B",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
           "enabled": true,
-          "id": "58c3bc55"
+          "id": "d08f36a5"
         }
       ]
     },
@@ -76,12 +164,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#8B5CF6",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#22D3EE",
           "enabled": true,
-          "id": "d517a5f0"
+          "id": "9d9293e2"
         },
         {
           "key": "Mouse Move Down",
@@ -89,12 +199,34 @@
           "max_val": 1440,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#EC4899",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#6366F1",
           "enabled": true,
-          "id": "8cc0acc4"
+          "id": "9876f8b1"
         }
       ]
     },
@@ -108,12 +240,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#8B5CF6",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#22D3EE",
           "enabled": true,
-          "id": "5512e5ac"
+          "id": "43ec2f6c"
         },
         {
           "key": "Mouse Move Left",
@@ -121,12 +275,34 @@
           "max_val": 1440,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#EC4899",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#6366F1",
           "enabled": true,
-          "id": "ec59a6fc"
+          "id": "a813d53e"
         }
       ]
     },
@@ -140,12 +316,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#06B6D4",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#0EA5E9",
           "enabled": true,
-          "id": "371b018f"
+          "id": "d08fa8ec"
         }
       ]
     },
@@ -159,12 +357,34 @@
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#22C55E",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#818CF8",
           "enabled": true,
-          "id": "68d6b914"
+          "id": "31e14808"
         }
       ]
     },
@@ -178,12 +398,34 @@
           "max_val": 2000,
           "mode": "tap",
           "tap_ms": 45,
-          "mouse_speed": 12,
+          "mouse_speed": 14,
           "mouse_proportional": true,
-          "mouse_expo": 2.2,
-          "color": "#38BDF8",
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#2DD4BF",
           "enabled": true,
-          "id": "3aa614e4"
+          "id": "c3035dae"
         }
       ]
     }

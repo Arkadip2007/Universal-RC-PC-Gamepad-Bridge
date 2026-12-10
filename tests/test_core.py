@@ -1,4 +1,4 @@
-"""Automated unit tests for RC Bridge Pro v6."""
+"""Automated unit tests for RC Bridge Studio v7 (including Curve Graph & No-Deadzone Cal)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.mapper import MappingEngine, compute_mouse_intensity, pack_binding_lanes
+from app.mapper import (
+    CURVE_PRESETS,
+    MappingEngine,
+    compute_mouse_intensity,
+    evaluate_curve,
+    pack_binding_lanes,
+)
 from app.models import (
     AppSettings,
     ChannelCalibration,
@@ -31,21 +37,22 @@ class FakeClock:
         self.t += dt
 
 
-class TestVersion6Core(unittest.TestCase):
+class TestVersion7Core(unittest.TestCase):
     def test_parse_telemetry_line(self) -> None:
         line = "[RCV] T:1250 | Y:1500 | P:1750 | R:1490 | CH5:1 | CH6:0 | CH7:1"
         parsed = parse_telemetry_line(line)
         self.assertEqual(parsed, (1250, 1500, 1750, 1490, 1, 0, 1))
         self.assertIsNone(parse_telemetry_line("[RCV] TELEMETRY STREAM ENABLED"))
 
-    def test_calibration_mapping_and_deadzone(self) -> None:
-        cal = ChannelCalibration(raw_min=1050, raw_center=1510, raw_max=1950, deadzone=30, invert=False)
+    def test_calibration_mapping_without_deadzone(self) -> None:
+        cal = ChannelCalibration(raw_min=1050, raw_center=1510, raw_max=1950, invert=False)
         self.assertEqual(cal.map_to_rc(1510, "stick_center"), 1500)
-        self.assertEqual(cal.map_to_rc(1520, "stick_center"), 1500)
+        # Ensure small movements near center are NOT clipped by any hidden deadzone!
+        self.assertGreater(cal.map_to_rc(1525, "stick_center"), 1500)
         self.assertEqual(cal.map_to_rc(1050, "stick_center"), 1000)
         self.assertEqual(cal.map_to_rc(1950, "stick_center"), 2000)
 
-        cal_inv = ChannelCalibration(raw_min=1000, raw_center=1500, raw_max=2000, deadzone=20, invert=True)
+        cal_inv = ChannelCalibration(raw_min=1000, raw_center=1500, raw_max=2000, invert=True)
         self.assertEqual(cal_inv.map_to_rc(2000, "stick_center"), 1000)
         self.assertEqual(cal_inv.map_to_rc(1000, "stick_center"), 2000)
 
@@ -69,15 +76,37 @@ class TestVersion6Core(unittest.TestCase):
         self.assertEqual(lane_map["S"], lane_map["W"])
         self.assertNotEqual(lane_map["Shift"], lane_map["W"])
 
-    def test_mouse_intensity_expo_curve(self) -> None:
-        b_lin = RangeBinding("Mouse Move Right", 1550, 2000, mouse_proportional=True, mouse_expo=1.0)
-        b_exp = RangeBinding("Mouse Move Right", 1550, 2000, mouse_proportional=True, mouse_expo=2.5)
-        mid_val = 1775
-        i_lin = compute_mouse_intensity(mid_val, b_lin)
-        i_exp = compute_mouse_intensity(mid_val, b_exp)
-        self.assertAlmostEqual(i_lin, 0.5, places=2)
-        self.assertLess(i_exp, i_lin)
-        self.assertAlmostEqual(compute_mouse_intensity(2000, b_exp), 1.0, places=3)
+    def test_custom_curve_evaluation_monotonic_and_presets(self) -> None:
+        lin = CURVE_PRESETS["Linear"]
+        self.assertAlmostEqual(evaluate_curve(lin, 0.0, smooth=True), 0.0, places=3)
+        self.assertAlmostEqual(evaluate_curve(lin, 0.5, smooth=True), 0.5, places=3)
+        self.assertAlmostEqual(evaluate_curve(lin, 1.0, smooth=True), 1.0, places=3)
+
+        step = CURVE_PRESETS["Step Boost"]
+        prev = -1.0
+        for i in range(101):
+            y = evaluate_curve(step, i / 100.0, smooth=True)
+            self.assertGreaterEqual(y, 0.0)
+            self.assertLessEqual(y, 1.0)
+            self.assertGreaterEqual(y, prev - 1e-6)
+            prev = y
+
+        # Piecewise linear mode matches point values exactly
+        custom = [[0.0, 0.1], [0.5, 0.2], [1.0, 1.0]]
+        self.assertAlmostEqual(evaluate_curve(custom, 0.25, smooth=False), 0.15, places=3)
+        self.assertAlmostEqual(evaluate_curve(custom, 0.75, smooth=False), 0.60, places=3)
+
+    def test_mouse_intensity_follows_custom_curve(self) -> None:
+        b = RangeBinding(
+            "Mouse Move Right",
+            1500,
+            2000,
+            mouse_proportional=True,
+            mouse_curve=[[0.0, 0.0], [0.5, 0.2], [1.0, 1.0]],
+            mouse_curve_smooth=False,
+        )
+        self.assertAlmostEqual(compute_mouse_intensity(1750, b), 0.2, places=3)
+        self.assertAlmostEqual(compute_mouse_intensity(2000, b), 1.0, places=3)
 
     def test_racing_preset_structure(self) -> None:
         p = build_racing_preset("NFS")
@@ -128,17 +157,17 @@ class TestVersion6Core(unittest.TestCase):
         engine.process_frame(ch, settings, True, False)
         self.assertIn((("W",), False), events)
 
-    def test_profile_persistence_roundtrip(self) -> None:
+    def test_profile_and_curve_persistence_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             s = load_settings(root)
             s.serial_port = "COM5"
-            s.baud_rate = 115200
+            custom_curve = [[0.0, 0.0], [0.4, 0.15], [0.8, 0.9], [1.0, 1.0]]
+            s.profiles["Default"].channels[3].bindings[0].mouse_curve = custom_curve
             save_settings(s, root)
             reloaded = load_settings(root)
             self.assertEqual(reloaded.serial_port, "COM5")
-            self.assertIn("Default", reloaded.profiles)
-            self.assertEqual(len(reloaded.profiles["Default"].channels), 7)
+            self.assertEqual(reloaded.profiles["Default"].channels[3].bindings[0].mouse_curve, custom_curve)
 
 
 if __name__ == "__main__":
