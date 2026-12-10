@@ -1,0 +1,191 @@
+{
+  "name": "Default",
+  "description": "Starter 7-channel profile (Left Stick WASD, Right Stick Smooth Mouse, SW1/SW2 Clicks)",
+  "channels": {
+    "1": {
+      "channel_id": 1,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "W",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#00D2A0",
+          "enabled": true,
+          "id": "a45f0dcd"
+        },
+        {
+          "key": "S",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#F59E0B",
+          "enabled": true,
+          "id": "50659ec8"
+        }
+      ]
+    },
+    "2": {
+      "channel_id": 2,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "D",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#00D2A0",
+          "enabled": true,
+          "id": "c3f81019"
+        },
+        {
+          "key": "A",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#F59E0B",
+          "enabled": true,
+          "id": "5f5ffd27"
+        }
+      ]
+    },
+    "3": {
+      "channel_id": 3,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Move Up",
+          "min_val": 1560,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "b50f21a3"
+        },
+        {
+          "key": "Mouse Move Down",
+          "min_val": 1000,
+          "max_val": 1440,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#EC4899",
+          "enabled": true,
+          "id": "3e9d8845"
+        }
+      ]
+    },
+    "4": {
+      "channel_id": 4,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Move Right",
+          "min_val": 1560,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "a73a5efb"
+        },
+        {
+          "key": "Mouse Move Left",
+          "min_val": 1000,
+          "max_val": 1440,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#EC4899",
+          "enabled": true,
+          "id": "4e4d97a8"
+        }
+      ]
+    },
+    "5": {
+      "channel_id": 5,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Left Click",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#06B6D4",
+          "enabled": true,
+          "id": "042b337f"
+        }
+      ]
+    },
+    "6": {
+      "channel_id": 6,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Right Click",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#8B5CF6",
+          "enabled": true,
+          "id": "44cc4931"
+        }
+      ]
+    },
+    "7": {
+      "channel_id": 7,
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Space",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "mouse_speed": 12,
+          "mouse_proportional": true,
+          "mouse_expo": 2.2,
+          "color": "#84CC16",
+          "enabled": true,
+          "id": "f7aac3b5"
+        }
+      ]
+    }
+  }
+}
