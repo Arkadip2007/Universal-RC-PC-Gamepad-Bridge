@@ -36,7 +36,9 @@ class CurveGraphCanvas(QWidget):
     """Interactive 2D response curve canvas with draggable control points and live stick indicator."""
 
     curveChanged = Signal()
+    selectionChanged = Signal()
 
+    MAX_POINTS = 15
     PAD_LEFT = 50.0
     PAD_RIGHT = 24.0
     PAD_TOP = 24.0
@@ -49,6 +51,7 @@ class CurveGraphCanvas(QWidget):
         self._live_penetration: float | None = None
         self._drag_idx: int | None = None
         self._hover_idx: int | None = None
+        self._selected_idx: int | None = None
 
         self.setMinimumSize(460, 310)
         self.setMouseTracking(True)
@@ -57,6 +60,65 @@ class CurveGraphCanvas(QWidget):
         if frac != self._live_penetration:
             self._live_penetration = frac
             self.update()
+
+    @property
+    def selected_index(self) -> int | None:
+        if self._selected_idx is not None and 0 <= self._selected_idx < len(self.binding.mouse_curve):
+            return self._selected_idx
+        return None
+
+    def can_delete_selected(self) -> bool:
+        idx = self.selected_index
+        return idx is not None and 0 < idx < len(self.binding.mouse_curve) - 1
+
+    def add_point_at(self, nx: float, ny: float) -> bool:
+        pts = [list(p) for p in self.binding.mouse_curve]
+        if len(pts) >= self.MAX_POINTS:
+            return False
+        if not all(abs(nx - p[0]) >= 0.035 for p in pts):
+            return False
+        target_x = round(max(0.03, min(0.97, float(nx))), 3)
+        target_y = round(max(0.0, min(1.0, float(ny))), 3)
+        pts.append([target_x, target_y])
+        norm = normalize_curve_points(pts)
+        self.binding.mouse_curve = norm
+        # Select newly inserted point matching closest X
+        self._selected_idx = min(range(len(norm)), key=lambda i: abs(norm[i][0] - target_x))
+        self.curveChanged.emit()
+        self.selectionChanged.emit()
+        self.update()
+        return True
+
+    def add_midpoint_point(self) -> bool:
+        pts = list(self.binding.mouse_curve)
+        if len(pts) >= self.MAX_POINTS:
+            return False
+        # Pick largest X gap among consecutive points (preferring right of selected if reasonable)
+        best_i = 0
+        best_gap = -1.0
+        for i in range(len(pts) - 1):
+            gap = pts[i + 1][0] - pts[i][0]
+            if gap > best_gap:
+                best_gap = gap
+                best_i = i
+        if best_gap < 0.05:
+            return False
+        mid_x = 0.5 * (pts[best_i][0] + pts[best_i + 1][0])
+        mid_y = evaluate_curve(pts, mid_x, smooth=self.binding.mouse_curve_smooth)
+        return self.add_point_at(mid_x, mid_y)
+
+    def delete_point(self, idx: int | None = None) -> bool:
+        target = self.selected_index if idx is None else idx
+        if target is None or not (0 < target < len(self.binding.mouse_curve) - 1):
+            return False
+        pts = [list(p) for p in self.binding.mouse_curve]
+        pts.pop(target)
+        self.binding.mouse_curve = normalize_curve_points(pts)
+        self._selected_idx = min(target, len(self.binding.mouse_curve) - 2) if len(self.binding.mouse_curve) > 2 else None
+        self.curveChanged.emit()
+        self.selectionChanged.emit()
+        self.update()
+        return True
 
     def _plot_rect(self) -> QRectF:
         return QRectF(
@@ -93,37 +155,33 @@ class CurveGraphCanvas(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             idx = self._hit_point(event.position())
+            self._selected_idx = idx
+            self.selectionChanged.emit()
             if idx is not None:
                 self._drag_idx = idx
+                self.update()
                 event.accept()
                 return
+            self.update()
         elif event.button() == Qt.MouseButton.RightButton:
             idx = self._hit_point(event.position())
-            if idx is not None and 0 < idx < len(self.binding.mouse_curve) - 1:
-                menu = QMenu(self)
-                act_del = menu.addAction("Remove Control Point")
-                if menu.exec(event.globalPosition().toPoint()) == act_del:
-                    pts = list(self.binding.mouse_curve)
-                    pts.pop(idx)
-                    self.binding.mouse_curve = normalize_curve_points(pts)
-                    self.curveChanged.emit()
-                    self.update()
-                event.accept()
-                return
+            if idx is not None:
+                self._selected_idx = idx
+                self.selectionChanged.emit()
+                self.update()
+                if 0 < idx < len(self.binding.mouse_curve) - 1:
+                    menu = QMenu(self)
+                    act_del = menu.addAction("Remove Control Point")
+                    if menu.exec(event.globalPosition().toPoint()) == act_del:
+                        self.delete_point(idx)
+                    event.accept()
+                    return
         super().mousePressEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton and self._plot_rect().contains(event.position()):
-            if len(self.binding.mouse_curve) >= 9:
-                return
             nx, ny = self._screen_to_pt(event.position())
-            pts = list(self.binding.mouse_curve)
-            # Avoid overlapping existing X too closely
-            if all(abs(nx - p[0]) >= 0.035 for p in pts):
-                pts.append([round(nx, 3), round(ny, 3)])
-                self.binding.mouse_curve = normalize_curve_points(pts)
-                self.curveChanged.emit()
-                self.update()
+            self.add_point_at(nx, ny)
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
@@ -144,6 +202,7 @@ class CurveGraphCanvas(QWidget):
                 pts[idx] = [round(max(min_x, min(max_x, nx)), 3), round(ny, 3)]
             self.binding.mouse_curve = normalize_curve_points(pts)
             self.curveChanged.emit()
+            self.selectionChanged.emit()
             self.update()
 
             px, py = self.binding.mouse_curve[idx]
@@ -288,18 +347,22 @@ class CurveGraphCanvas(QWidget):
             p.setPen(QPen(QColor("#FFFFFF"), 1.5))
             p.drawEllipse(lsp, 5.5, 5.5)
 
-        # Draggable control points
+        # Draggable control points (highlight hover/drag + active selection)
         for i, (px, py) in enumerate(pts_norm):
             sp = self._pt_to_screen(px, py)
             is_hot = i in (self._drag_idx, self._hover_idx)
-            if is_hot:
+            is_sel = i == self._selected_idx
+            if is_hot or is_sel:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(56, 189, 248, 90))
-                p.drawEllipse(sp, 12.0, 12.0)
+                p.setBrush(QColor(34, 211, 238, 105 if is_sel else 75))
+                p.drawEllipse(sp, 13.0 if is_sel else 11.5, 13.0 if is_sel else 11.5)
 
-            p.setBrush(QColor("#FFFFFF" if is_hot else "#0EA5E9"))
-            p.setPen(QPen(QColor("#BAE6FD" if is_hot else "#E0F2FE"), 2.0))
-            p.drawEllipse(sp, 6.2 if is_hot else 5.2, 6.2 if is_hot else 5.2)
+            fill_col = "#FFFFFF" if is_hot else ("#22D3EE" if is_sel else "#0EA5E9")
+            ring_col = "#FFFFFF" if is_sel else ("#BAE6FD" if is_hot else "#E0F2FE")
+            p.setBrush(QColor(fill_col))
+            p.setPen(QPen(QColor(ring_col), 2.4 if is_sel else 2.0))
+            r_pt = 6.6 if (is_hot or is_sel) else 5.2
+            p.drawEllipse(sp, r_pt, r_pt)
 
         p.end()
 
@@ -321,12 +384,12 @@ class MouseCurveDialog(QDialog):
         self._live_rc_getter = live_rc_getter
 
         self.setWindowTitle(f"Mouse Speed Curve — {channel_title} ({binding.key})")
-        self.setMinimumSize(620, 480)
+        self.setMinimumSize(710, 520)
         self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
-        root.setSpacing(12)
+        root.setSpacing(10)
 
         # Header
         hdr = QHBoxLayout()
@@ -336,7 +399,7 @@ class MouseCurveDialog(QDialog):
         t_lbl.setStyleSheet("font-size: 15px; font-weight: 800; color: #F8FAFC;")
         s_lbl = QLabel(
             f"Active Range: {binding.min_val} – {binding.max_val}  •  "
-            "Drag points to shape acceleration; double-click graph to add points."
+            "Drag points anywhere (X/Y) • '+ Add Point' or double-click • Select & 'Delete Point'"
         )
         s_lbl.setStyleSheet("font-size: 11px; color: #7DD3FC;")
         title_col.addWidget(t_lbl)
@@ -353,8 +416,36 @@ class MouseCurveDialog(QDialog):
 
         # Graph Canvas
         self.canvas = CurveGraphCanvas(binding, self)
-        self.canvas.curveChanged.connect(self.curveUpdated.emit)
+        self.canvas.curveChanged.connect(self._on_canvas_curve_changed)
+        self.canvas.selectionChanged.connect(self._update_point_toolbar)
         root.addWidget(self.canvas, 1)
+
+        # Point Tools Row (+ Add Point / Delete Point / Selection Status)
+        pts_row = QHBoxLayout()
+        pts_row.setSpacing(8)
+        self.pts_count_lbl = QLabel("")
+        self.pts_count_lbl.setStyleSheet(
+            "background-color: #0B1326; color: #7DD3FC; border: 1px solid #1B2D4F; "
+            "border-radius: 7px; padding: 4px 10px; font-family: Consolas; font-weight: 700; font-size: 11px;"
+        )
+        self.sel_info_lbl = QLabel("Click a point on the curve to move or delete")
+        self.sel_info_lbl.setStyleSheet("color: #94A3B8; font-size: 11px;")
+
+        self.add_pt_btn = AnimatedPillButton("+ Add Point", variant="cyan", radius=8.0)
+        self.add_pt_btn.setFixedSize(108, 30)
+        self.add_pt_btn.setToolTip("Insert a new draggable control point along the curve (or double-click graph)")
+        self.add_pt_btn.clicked.connect(self._on_add_point_clicked)
+
+        self.del_pt_btn = AnimatedPillButton("Delete Point", variant="danger", radius=8.0)
+        self.del_pt_btn.setFixedSize(108, 30)
+        self.del_pt_btn.setToolTip("Delete the selected interior control point (or press Delete / right-click)")
+        self.del_pt_btn.clicked.connect(self._on_delete_point_clicked)
+
+        pts_row.addWidget(self.pts_count_lbl)
+        pts_row.addWidget(self.sel_info_lbl, 1)
+        pts_row.addWidget(self.add_pt_btn)
+        pts_row.addWidget(self.del_pt_btn)
+        root.addLayout(pts_row)
 
         # Curve Presets Row
         preset_row = QHBoxLayout()
@@ -397,7 +488,7 @@ class MouseCurveDialog(QDialog):
         ctrl_row.addStretch(1)
 
         reset_btn = AnimatedPillButton("Reset Curve", variant="secondary", radius=8.0)
-        reset_btn.setFixedSize(104, 32)
+        reset_btn.setFixedSize(112, 32)
         reset_btn.clicked.connect(lambda: self._apply_preset(DEFAULT_MOUSE_CURVE))
 
         done_btn = AnimatedPillButton("Done", variant="primary", radius=8.0)
@@ -408,14 +499,54 @@ class MouseCurveDialog(QDialog):
         ctrl_row.addWidget(done_btn)
         root.addLayout(ctrl_row)
 
+        self._update_point_toolbar()
+
         # Live stick tracer timer
         self._timer = QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._on_live_tick)
         self._timer.start()
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.canvas.can_delete_selected():
+            self._on_delete_point_clicked()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _on_canvas_curve_changed(self) -> None:
+        self._update_point_toolbar()
+        self.curveUpdated.emit()
+
+    def _on_add_point_clicked(self) -> None:
+        if self.canvas.add_midpoint_point():
+            self._update_point_toolbar()
+
+    def _on_delete_point_clicked(self) -> None:
+        if self.canvas.delete_point():
+            self._update_point_toolbar()
+
+    def _update_point_toolbar(self) -> None:
+        pts = self.binding.mouse_curve
+        n = len(pts)
+        self.pts_count_lbl.setText(f"Points: {n} / {self.canvas.MAX_POINTS}")
+        self.add_pt_btn.setEnabled(n < self.canvas.MAX_POINTS)
+
+        sel = self.canvas.selected_index
+        can_del = self.canvas.can_delete_selected()
+        self.del_pt_btn.setEnabled(can_del)
+        if sel is not None:
+            px, py = pts[sel]
+            spd = py * self.binding.mouse_speed
+            note = "Endpoint (anchored X)" if sel in (0, n - 1) else "Inner point (can delete)"
+            self.sel_info_lbl.setText(f"Pt {sel + 1}: {px * 100:.0f}% -> {py * 100:.0f}% ({spd:.1f} px) · {note}")
+        else:
+            self.sel_info_lbl.setText("Click any point to select • '+ Add Point' or double-click to insert")
+
     def _apply_preset(self, pts: list[list[float]]) -> None:
         self.binding.mouse_curve = normalize_curve_points([list(p) for p in pts])
+        self.canvas._selected_idx = None
+        self._update_point_toolbar()
         self.canvas.update()
         self.curveUpdated.emit()
 
