@@ -21,7 +21,7 @@
       "bindings": [
         {
           "key": "Up",
-          "min_val": 1580,
+          "min_val": 1520,
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
@@ -52,14 +52,14 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#38BDF8",
+          "color": "#14FF00",
           "enabled": true,
           "id": "776206be"
         },
         {
           "key": "Down",
           "min_val": 1000,
-          "max_val": 1420,
+          "max_val": 1480,
           "mode": "hold",
           "tap_ms": 45,
           "tap_delay_ms": 1000,
@@ -89,7 +89,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#3B82F6",
+          "color": "#FF0000",
           "enabled": true,
           "id": "d0296f6a"
         }
@@ -139,7 +139,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#38BDF8",
+          "color": "#00FFDF",
           "enabled": true,
           "id": "fa354263"
         },
@@ -176,7 +176,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#3B82F6",
+          "color": "#5B5EFF",
           "enabled": true,
           "id": "eb55e172"
         }
@@ -226,7 +226,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#38BDF8",
+          "color": "#0056FF",
           "enabled": true,
           "id": "3fb11f5e"
         },
@@ -263,7 +263,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#3B82F6",
+          "color": "#FFED00",
           "enabled": true,
           "id": "81e0b493"
         }

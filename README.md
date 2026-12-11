@@ -1,8 +1,15 @@
-# Version 7.2.5: RC Bridge Studio (`RC_Bridge_Studio_v7.2.5.exe`)
+# Version 7.2.6: RC Bridge Studio (`RC_Bridge_Studio_v7.2.6.exe`)
 
-Serial Link UI Sync Fix & Clearer `D5 x6` Telemetry Status:
+Mix-Up Inline Pencil Rename (`✎`) & Analog Mix-Up Dialog Layout Polish:
 
-## New in v7.2.5:
+## New in v7.2.6:
+1. **Inline Mix-Up Channel Rename (`✎`) inside `Edit Mix-Up Rules`:**
+   - Added a **`✎`** pencil edit button right next to the dialog title header (`Programmable Rules & Priority — MIX-X (Name)`).
+   - Click `✎` to edit the Mix-Up name directly in place (press `Enter`, click `✓`, or click **`Apply Mix-Up Rules`**), immediately syncing the Channel Card and bottom Drawer.
+2. **Analog Mix-Up Mode Row Polish:**
+   - Adjusted dropdown & hint labels (`Digital (Switch 1000 / 2000)`, `Analog (Follow Stick 1000–2000)`, `Idle 1500 · Active follows Stick`) and expanded minimum dialog width to prevent label truncation.
+
+## Carried Forward from v7.2.5:
 1. **Fixed `CONNECT` / Red `DISCONNECT` Button Desync Bug ([main_window.py](app/main_window.py), [serial_reader.py](app/serial_reader.py)):**
    - Fixed a startup/polling race condition where the button stayed blue **`CONNECT`** (and COM dropdowns stayed unlocked) even after the Receiver was connected as **`Live`** or **`Muted`**.
    - `_connect_serial()` now pushes an instant connected snapshot to the engine loop, and `_on_tick()` enforces strict two-way state sync (`port_open == True` always guarantees red **`DISCONNECT`**).

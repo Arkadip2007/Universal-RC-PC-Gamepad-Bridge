@@ -657,6 +657,54 @@ class TestVersion72Core(unittest.TestCase):
                 settings_file.write_bytes(orig_bytes)
             app.processEvents()
 
+    def test_edit_mixup_dialog_inline_pencil_rename(self) -> None:
+        """Verify clicking the pencil button inside EditMixRuleDialog renames the Mix-Up channel cleanly."""
+        import os
+        from PySide6.QtWidgets import QApplication
+        from app.widgets.channel_builder import EditMixRuleDialog
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        app = QApplication.instance() or QApplication([])
+
+        ch = ChannelConfig(
+            channel_id=13,
+            name="Mix-Up #13",
+            kind="stick_center",
+            source_kind="mixup",
+            mix_rule=MixRule(
+                logic="AND",
+                conditions=[MixCondition(source_hw=5, trigger="multi_tap", min_val=1800, max_val=2000, start_taps=2)],
+                conflict_mode="exclusive",
+                suppress_hw_ids=[2, 5],
+                observation_ms=10,
+                analog_source_hw=2,
+            ),
+        ).normalized()
+
+        dlg = EditMixRuleDialog(ch)
+        dlg.show()
+        self.assertIn("Mix-Up #13", dlg.hdr_lbl.text())
+        self.assertEqual(dlg.rename_btn.text(), "✎")
+        self.assertFalse(dlg.name_edit.isVisibleTo(dlg))
+
+        # Click pencil -> opens inline editor -> type new name -> Save applies directly!
+        dlg.rename_btn.click()
+        app.processEvents()
+        self.assertTrue(dlg.name_edit.isVisibleTo(dlg))
+        self.assertEqual(dlg.rename_btn.text(), "✓")
+        dlg.name_edit.setText("Yaw Dual Scroll")
+        dlg.rename_btn.click()
+        app.processEvents()
+        self.assertFalse(dlg.name_edit.isVisibleTo(dlg))
+        self.assertIn("Yaw Dual Scroll", dlg.hdr_lbl.text())
+
+        # Also verify editing without pressing ✓ first saves cleanly on Apply
+        dlg.rename_btn.click()
+        dlg.name_edit.setText("COD Sniper Yaw")
+        dlg._save()
+        self.assertEqual(ch.name, "COD Sniper Yaw")
+        app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,1191 @@
+{
+  "name": "Minecraft AntiGravity",
+  "description": "Zero-overlap Minecraft layout: Auto-Sprint, Hold Bow/Shield, Instant Dual-SW Jump, Compass Shortcuts & Tuned Hotbar Scroll",
+  "channel_order": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+  ],
+  "channels": {
+    "1": {
+      "channel_id": 1,
+      "name": "Throttle (Left Y)",
+      "short_desc": "Left Stick Up / Down (T)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 1,
+      "accent_color": "#38BDF8",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "W",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#09FF00",
+          "enabled": true,
+          "id": "11bfbe40"
+        },
+        {
+          "key": "Ctrl",
+          "min_val": 1910,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#22D3EE",
+          "enabled": true,
+          "id": "e4773d95"
+        },
+        {
+          "key": "S",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#FF2B2B",
+          "enabled": true,
+          "id": "e407c1ce"
+        }
+      ],
+      "mix_rule": null
+    },
+    "2": {
+      "channel_id": 2,
+      "name": "Yaw (Left X)",
+      "short_desc": "Left Stick Left / Right (Y)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 2,
+      "accent_color": "#38BDF8",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "D",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "7114acdb"
+        },
+        {
+          "key": "A",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "4364133b"
+        }
+      ],
+      "mix_rule": null
+    },
+    "3": {
+      "channel_id": 3,
+      "name": "Pitch (Right Y)",
+      "short_desc": "Right Stick Up / Down (P)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 3,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Move Up",
+          "min_val": 1515,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "67ff4e52"
+        },
+        {
+          "key": "Mouse Move Down",
+          "min_val": 1000,
+          "max_val": 1485,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "d7e951ff"
+        }
+      ],
+      "mix_rule": null
+    },
+    "4": {
+      "channel_id": 4,
+      "name": "Roll (Right X)",
+      "short_desc": "Right Stick Left / Right (R)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 4,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Move Right",
+          "min_val": 1515,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "f2a1898c"
+        },
+        {
+          "key": "Mouse Move Left",
+          "min_val": 1000,
+          "max_val": 1485,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "5d8b81f9"
+        }
+      ],
+      "mix_rule": null
+    },
+    "5": {
+      "channel_id": 5,
+      "name": "Aux SW1 (D2)",
+      "short_desc": "Auxiliary Switch 1 (CH5)",
+      "kind": "switch_2pos",
+      "source_kind": "hardware",
+      "hardware_channel": 5,
+      "accent_color": "#60A5FA",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Left Click",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "7ac8381c"
+        }
+      ],
+      "mix_rule": null
+    },
+    "6": {
+      "channel_id": 6,
+      "name": "Aux SW2 (D4)",
+      "short_desc": "Auxiliary Switch 2 (CH6)",
+      "kind": "switch_2pos",
+      "source_kind": "hardware",
+      "hardware_channel": 6,
+      "accent_color": "#60A5FA",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Right Click",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#2DD4BF",
+          "enabled": true,
+          "id": "8d6d2fcc"
+        }
+      ],
+      "mix_rule": null
+    },
+    "7": {
+      "channel_id": 7,
+      "name": "Jump (SW1+SW2)",
+      "short_desc": "CH-5 ON ∧ CH-6 ON  •  Exclusive (20ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Space",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#22D3EE",
+          "enabled": true,
+          "id": "620ac9fa"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 5,
+            "trigger": "range",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "00aacf8d"
+          },
+          {
+            "source_hw": 6,
+            "trigger": "range",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "3e933595"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          5,
+          6
+        ],
+        "observation_ms": 20,
+        "analog_source_hw": null
+      }
+    },
+    "8": {
+      "channel_id": 8,
+      "name": "Inventory (E)",
+      "short_desc": "CH-1 [1750–2000] ∧ CH-5 2x-Tap (1800–2000)  •  Exclusive (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "E",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 500,
+          "tap_count": 1,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "097a6e50"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1750,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "8ca1dfec"
+          },
+          {
+            "source_hw": 5,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 520,
+            "id": "bd076b29"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          1,
+          5
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    },
+    "9": {
+      "channel_id": 9,
+      "name": "Pause / Back (Esc)",
+      "short_desc": "CH-1 [1000–1250] ∧ CH-5 2x-Tap (1800–2000)  •  Exclusive (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Esc",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 500,
+          "tap_count": 1,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#818CF8",
+          "enabled": true,
+          "id": "a6ae871e"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1000,
+            "max_val": 1250,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "c84b4efe"
+          },
+          {
+            "source_hw": 5,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 520,
+            "id": "a7554e89"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          1,
+          5
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    },
+    "10": {
+      "channel_id": 10,
+      "name": "Quick Hotbar Scroll",
+      "short_desc": "CH-1 [1320–1680] ∧ CH-5 2x-Tap (1800–2000) → Analog CH-2  •  Exclusive[CH-2,CH-5] (0ms)",
+      "kind": "stick_center",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Mouse Scroll Up",
+          "min_val": 1510,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.375,
+              0.03
+            ],
+            [
+              0.79,
+              0.096
+            ],
+            [
+              0.903,
+              0.259
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "c7bab9a4"
+        },
+        {
+          "key": "Mouse Scroll Down",
+          "min_val": 1000,
+          "max_val": 1490,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.64,
+              0.039
+            ],
+            [
+              0.797,
+              0.086
+            ],
+            [
+              0.907,
+              0.237
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "c0652dd6"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1320,
+            "max_val": 1680,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "497808d7"
+          },
+          {
+            "source_hw": 5,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 520,
+            "id": "354c25dd"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          2,
+          5
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": 2
+      }
+    },
+    "11": {
+      "channel_id": 11,
+      "name": "Sneak Toggle (Shift)",
+      "short_desc": "CH-6 Latch (3x ON / 3x OFF)  •  Exclusive (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Shift",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#0EA5E9",
+          "enabled": true,
+          "id": "ab9df709"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 6,
+            "trigger": "latch_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 3,
+            "stop_taps": 3,
+            "tap_gap_ms": 480,
+            "id": "cdc55e6e"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          6
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    },
+    "12": {
+      "channel_id": 12,
+      "name": "Offhand / Shield (F)",
+      "short_desc": "CH-1 [1750–2000] ∧ CH-6 2x-Tap (1800–2000)  •  Exclusive (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "F",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 500,
+          "tap_count": 1,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#2DD4BF",
+          "enabled": true,
+          "id": "37edb363"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1750,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "7da181ba"
+          },
+          {
+            "source_hw": 6,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 480,
+            "id": "5419a0d2"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          1,
+          6
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    },
+    "13": {
+      "channel_id": 13,
+      "name": "Drop Item (Q)",
+      "short_desc": "CH-1 [1000–1250] ∧ CH-6 2x-Tap (1800–2000)  •  Exclusive (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Q",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 500,
+          "tap_count": 1,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#6366F1",
+          "enabled": true,
+          "id": "898827a9"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1000,
+            "max_val": 1250,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "b2e52cc5"
+          },
+          {
+            "source_hw": 6,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 480,
+            "id": "ac8e5497"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          1,
+          6
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    },
+    "14": {
+      "channel_id": 14,
+      "name": "Camera View (F5)",
+      "short_desc": "CH-1 [1320–1680] ∧ CH-2 [1750–2000] ∧ CH-6 2x-Tap (1800–2000)  •  Exclusive[CH-2,CH-6] (0ms)",
+      "kind": "mixup",
+      "source_kind": "mixup",
+      "hardware_channel": null,
+      "accent_color": "#2DD4BF",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "F5",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 500,
+          "tap_count": 1,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#60A5FA",
+          "enabled": true,
+          "id": "d85da218"
+        }
+      ],
+      "mix_rule": {
+        "logic": "AND",
+        "conditions": [
+          {
+            "source_hw": 1,
+            "trigger": "range",
+            "min_val": 1320,
+            "max_val": 1680,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "382bee36"
+          },
+          {
+            "source_hw": 2,
+            "trigger": "range",
+            "min_val": 1750,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 550,
+            "id": "2e38165f"
+          },
+          {
+            "source_hw": 6,
+            "trigger": "multi_tap",
+            "min_val": 1800,
+            "max_val": 2000,
+            "start_taps": 2,
+            "stop_taps": 2,
+            "tap_gap_ms": 480,
+            "id": "909954c5"
+          }
+        ],
+        "conflict_mode": "exclusive",
+        "suppress_hw_ids": [
+          2,
+          6
+        ],
+        "observation_ms": 0,
+        "analog_source_hw": null
+      }
+    }
+  }
+}

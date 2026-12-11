@@ -9,10 +9,10 @@
     5,
     6,
     7,
+    13,
     8,
     11,
-    12,
-    13
+    12
   ],
   "channels": {
     "1": {
@@ -58,7 +58,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#38BDF8",
+          "color": "#09FF00",
           "enabled": true,
           "id": "c9db64b7"
         },
@@ -95,7 +95,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#3B82F6",
+          "color": "#FF2B2B",
           "enabled": true,
           "id": "926dc209"
         },
@@ -132,7 +132,7 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#22D3EE",
+          "color": "#0A7B00",
           "enabled": true,
           "id": "c78bcdd2"
         }
@@ -502,7 +502,7 @@
     },
     "7": {
       "channel_id": 7,
-      "name": "Mix-Up #7",
+      "name": "Inventory",
       "short_desc": "CH-1 [1800–2000] ∧ CH-5 2x-Tap (1800–2000)  •  Exclusive (30ms)",
       "kind": "mixup",
       "source_kind": "mixup",
@@ -583,7 +583,7 @@
     },
     "8": {
       "channel_id": 8,
-      "name": "Mix-Up #8",
+      "name": "Back or pouse",
       "short_desc": "CH-1 [1000–1200] ∧ CH-5 2x-Tap (1800–2000)  •  Exclusive (30ms)",
       "kind": "mixup",
       "source_kind": "mixup",
@@ -664,7 +664,7 @@
     },
     "11": {
       "channel_id": 11,
-      "name": "Mix-Up #11",
+      "name": "Jump",
       "short_desc": "CH-6 1x-Tap (1800–2000) ∧ CH-1 [1745–2000]  •  Exclusive[CH-6] (5ms)",
       "kind": "mixup",
       "source_kind": "mixup",
@@ -744,7 +744,7 @@
     },
     "12": {
       "channel_id": 12,
-      "name": "Mix-Up #12",
+      "name": "Jhuke Thaka",
       "short_desc": "CH-5 Latch (3x ON / 3x OFF)  •  Exclusive (10ms)",
       "kind": "mixup",
       "source_kind": "mixup",
@@ -814,7 +814,7 @@
     },
     "13": {
       "channel_id": 13,
-      "name": "Mix-Up #13",
+      "name": "Quick inventory",
       "short_desc": "CH-5 2x-Tap (1800–2000) → Analog CH-2  •  Exclusive (10ms)",
       "kind": "stick_center",
       "source_kind": "mixup",
@@ -838,16 +838,16 @@
               0.0
             ],
             [
-              0.25,
-              0.08
+              0.375,
+              0.03
             ],
             [
-              0.5,
-              0.28
+              0.79,
+              0.096
             ],
             [
-              0.75,
-              0.62
+              0.903,
+              0.259
             ],
             [
               1.0,
@@ -875,16 +875,16 @@
               0.0
             ],
             [
-              0.25,
-              0.08
+              0.64,
+              0.039
             ],
             [
-              0.5,
-              0.28
+              0.797,
+              0.086
             ],
             [
-              0.75,
-              0.62
+              0.907,
+              0.237
             ],
             [
               1.0,
