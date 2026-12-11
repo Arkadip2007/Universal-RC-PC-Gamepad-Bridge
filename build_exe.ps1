@@ -1,13 +1,8 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-$PyExe = ".\.venv\Scripts\python.exe"
-if (-not (Test-Path $PyExe)) {
-    $PyExe = "..\Version_7_2_1_Blue_Studio_EXE\.venv\Scripts\python.exe"
-}
-
 # Generate custom Ocean-Blue & Sky-Blue emblem icon
-& $PyExe -c "
+.\.venv\Scripts\python.exe -c "
 import os; os.environ['QT_QPA_PLATFORM']='offscreen'
 from pathlib import Path
 from PySide6.QtWidgets import QApplication
@@ -19,13 +14,13 @@ print('Generated assets/rc_bridge_v7_2.ico')
 if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXITCODE" }
 
 # Build standalone single-file Windows EXE with UAC Admin manifest and zero CMD window
-& $PyExe -m PyInstaller `
+.\.venv\Scripts\python.exe -m PyInstaller `
     --noconfirm `
     --clean `
     --onefile `
     --windowed `
     --uac-admin `
-    --name "RC_Bridge_Studio_v7.2.0" `
+    --name "RC_Bridge_Studio_v7.2.1" `
     --icon "assets/rc_bridge_v7_2.ico" `
     --distpath "." `
     --exclude-module PySide6.QtWebEngineCore `
@@ -51,7 +46,7 @@ if (Test-Path ".\dist") {
 if (Test-Path ".\build") {
     Remove-Item ".\build" -Recurse -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path ".\RC_Bridge_Studio_v7.2.0.spec") {
-    Remove-Item ".\RC_Bridge_Studio_v7.2.0.spec" -Force -ErrorAction SilentlyContinue
+if (Test-Path ".\RC_Bridge_Studio_v7.2.1.spec") {
+    Remove-Item ".\RC_Bridge_Studio_v7.2.1.spec" -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Build Complete: RC_Bridge_Studio_v7.2.0.exe"
+Write-Host "Build Complete: RC_Bridge_Studio_v7.2.1.exe"
