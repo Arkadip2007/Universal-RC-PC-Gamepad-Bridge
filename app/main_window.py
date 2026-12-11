@@ -37,7 +37,11 @@ from app import __app_name__, __version__
 from app.app_icon import build_app_icon, render_app_pixmap
 from app.input_win32 import (
     HOTKEY_CHOICES,
+    begin_high_res_timer,
+    end_high_res_timer,
+    is_mouse_curve_action,
     is_mouse_move_action,
+    is_mouse_scroll_action,
     is_running_as_admin,
     is_vk_down,
     launch_elevated_copy,
@@ -265,7 +269,8 @@ class MainWindow(QMainWindow):
         self._quitting: bool = False
         self._shutdown_done: bool = False
         self._dirty: bool = False
-        self._last_status_key: tuple[bool, bool, bool, str] | None = None
+        self._last_status_key: tuple[bool, bool, bool, bool, bool, str, str] | None = None
+        self._ui_serial_connected: bool = False
 
         self._cards: dict[int, ChannelCard] = {}
         self._nav_btns: list[AnimatedPillButton] = []
@@ -510,6 +515,14 @@ class MainWindow(QMainWindow):
         self.page_title_lbl = QLabel("Channel Range Mapper")
         self.page_title_lbl.setStyleSheet("color: #F0F9FF; font-size: 14px; font-weight: 800; border: none;")
         rb.addWidget(self.page_title_lbl)
+
+        self.tx_alert_badge = QLabel("")
+        self.tx_alert_badge.setVisible(False)
+        self.tx_alert_badge.setStyleSheet(
+            "background-color: #4C0519; color: #FFE4E6; border: 1px solid #FB7185; "
+            "border-radius: 7px; padding: 3px 10px; font-size: 11px; font-weight: 700;"
+        )
+        rb.addWidget(self.tx_alert_badge)
         rb.addStretch(1)
 
         prof_lbl = QLabel("Game Profile:")
@@ -700,7 +713,7 @@ class MainWindow(QMainWindow):
         lbl2 = QLabel("Engine Polling Rate (Hz):")
         lbl2.setStyleSheet("border: none; color: #BAE6FD;")
         self.poll_combo = QComboBox()
-        for hz in (60, 100, 144):
+        for hz in (60, 100, 144, 250):
             self.poll_combo.addItem(f"{hz} Hz", hz)
         idx = self.poll_combo.findData(self.settings.poll_hz)
         if idx >= 0:
@@ -843,8 +856,138 @@ class MainWindow(QMainWindow):
             self.connect_btn.setText("CONNECT")
             self.connect_btn.set_variant("primary")
 
+    def _sync_serial_ui_state(self, connected: bool) -> None:
+        """Keep Connect/Disconnect button and COM controls strictly in sync with actual port state."""
+        self._ui_serial_connected = bool(connected)
+        self._style_connect_button(self._ui_serial_connected)
+        unlocked = not self._ui_serial_connected
+        self.port_combo.setEnabled(unlocked)
+        self.baud_combo.setEnabled(unlocked)
+        self.refresh_ports_btn.setEnabled(unlocked)
+
+    def _update_conn_badge(self, snap: ReceiverSnapshot) -> None:
+        """Render serial link, TX signal loss (Failsafe), and TX D5 x6 mute status warnings."""
+        status_key = (
+            snap.port_open,
+            snap.receiving_packets,
+            snap.telemetry_muted,
+            snap.in_failsafe,
+            snap.boot_waiting,
+            snap.port_name,
+            snap.last_error,
+        )
+        if status_key == self._last_status_key:
+            return
+        self._last_status_key = status_key
+
+        if snap.port_open and snap.receiving_packets:
+            self.conn_badge.setText(f"● Live ({snap.port_name}) · TX Linked")
+            self.conn_badge.setStyleSheet(
+                """
+                background-color: #0C4A6E;
+                color: #E0F2FE;
+                border: 1px solid #22D3EE;
+                border-radius: 8px;
+                padding: 6px 8px;
+                font-weight: 700;
+                font-size: 11px;
+                """
+            )
+            self.tx_alert_badge.setVisible(False)
+        elif snap.port_open:
+            if snap.in_failsafe:
+                self.conn_badge.setText(
+                    f"⚠ {snap.port_name}: TX SIGNAL LOST!\nTX OFF or link cut (Failsafe)"
+                )
+                self.conn_badge.setStyleSheet(
+                    """
+                    background-color: #4C0519;
+                    color: #FFE4E6;
+                    border: 1.5px solid #FB7185;
+                    border-radius: 8px;
+                    padding: 6px 8px;
+                    font-weight: 700;
+                    font-size: 11px;
+                    """
+                )
+                self.tx_alert_badge.setText("⚠ TX CONNECTION LOST · Signal Cut (Failsafe)")
+                self.tx_alert_badge.setStyleSheet(
+                    "background-color: #4C0519; color: #FFE4E6; border: 1px solid #FB7185; "
+                    "border-radius: 7px; padding: 3px 10px; font-size: 11px; font-weight: 800;"
+                )
+                self.tx_alert_badge.setVisible(True)
+            elif snap.boot_waiting:
+                self.conn_badge.setText(f"◐ {snap.port_name}: Connecting...\nSyncing Receiver link")
+                self.conn_badge.setStyleSheet(
+                    """
+                    background-color: #172554;
+                    color: #93C5FD;
+                    border: 1px solid #3B82F6;
+                    border-radius: 8px;
+                    padding: 6px 8px;
+                    font-weight: 700;
+                    font-size: 11px;
+                    """
+                )
+                self.tx_alert_badge.setVisible(False)
+            else:
+                self.conn_badge.setText(
+                    f"◐ {snap.port_name}: TX Off / Muted\nPress TX D5 x6 to enable stream"
+                )
+                self.conn_badge.setStyleSheet(
+                    """
+                    background-color: #172554;
+                    color: #FDE68A;
+                    border: 1.5px solid #F59E0B;
+                    border-radius: 8px;
+                    padding: 6px 8px;
+                    font-weight: 700;
+                    font-size: 11px;
+                    """
+                )
+                self.tx_alert_badge.setText("⚠ TX Off or Serial Muted · Press TX D5 x6")
+                self.tx_alert_badge.setStyleSheet(
+                    "background-color: #1E1B4B; color: #FDE68A; border: 1px solid #F59E0B; "
+                    "border-radius: 7px; padding: 3px 10px; font-size: 11px; font-weight: 700;"
+                )
+                self.tx_alert_badge.setVisible(True)
+        else:
+            if snap.last_error:
+                self.conn_badge.setText(f"✕ Link Dropped ({snap.port_name or 'COM'})\nUSB disconnected")
+                self.conn_badge.setStyleSheet(
+                    """
+                    background-color: #4C0519;
+                    color: #FECDD3;
+                    border: 1px solid #FB7185;
+                    border-radius: 8px;
+                    padding: 6px 8px;
+                    font-weight: 700;
+                    font-size: 11px;
+                    """
+                )
+                self.tx_alert_badge.setText("✕ Receiver USB Disconnected")
+                self.tx_alert_badge.setStyleSheet(
+                    "background-color: #4C0519; color: #FECDD3; border: 1px solid #FB7185; "
+                    "border-radius: 7px; padding: 3px 10px; font-size: 11px; font-weight: 800;"
+                )
+                self.tx_alert_badge.setVisible(True)
+            else:
+                self.conn_badge.setText("○ Disconnected")
+                self.conn_badge.setStyleSheet(
+                    """
+                    background-color: #050914;
+                    color: #64748B;
+                    border: 1px solid #1B2D4F;
+                    border-radius: 8px;
+                    padding: 6px 8px;
+                    font-weight: 700;
+                    font-size: 11px;
+                    """
+                )
+                self.tx_alert_badge.setVisible(False)
+
     def _toggle_serial_connection(self) -> None:
-        if self.last_snapshot.port_open:
+        if self.reader.is_port_open or self.last_snapshot.port_open:
             self._disconnect_serial()
         else:
             self._connect_serial(silent_on_error=False)
@@ -864,19 +1007,25 @@ class MainWindow(QMainWindow):
         self.settings.serial_port = port
         self.settings.baud_rate = baud
         save_global_settings(self.settings)
-        self._style_connect_button(True)
-        self.port_combo.setEnabled(False)
-        self.baud_combo.setEnabled(False)
-        self.refresh_ports_btn.setEnabled(False)
+        with self._engine_lock:
+            snap = self.reader.read_snapshot(self.settings)
+            self._latest_snap = snap
+            self.last_snapshot = snap
+        self.reader.wake()
+        self._sync_serial_ui_state(True)
+        self._last_status_key = None
+        self._update_conn_badge(snap)
 
     def _disconnect_serial(self) -> None:
         with self._engine_lock:
             self.engine.release_all()
             self.reader.disconnect()
-        self._style_connect_button(False)
-        self.port_combo.setEnabled(True)
-        self.baud_combo.setEnabled(True)
-        self.refresh_ports_btn.setEnabled(True)
+            snap = self.reader.read_snapshot(self.settings)
+            self._latest_snap = snap
+            self.last_snapshot = snap
+        self._sync_serial_ui_state(False)
+        self._last_status_key = None
+        self._update_conn_badge(snap)
 
     def _on_auto_connect_toggled(self, checked: bool) -> None:
         self.settings.auto_connect = checked
@@ -912,6 +1061,7 @@ class MainWindow(QMainWindow):
     def _shutdown_engine(self) -> None:
         self._poll_timer.stop()
         self._worker_stop.set()
+        self.reader.wake()
         if self._worker_thread.is_alive():
             self._worker_thread.join(timeout=1.5)
         with self._engine_lock:
@@ -1014,40 +1164,47 @@ class MainWindow(QMainWindow):
 
     # --- Background Engine Worker & UI Sync ---
     def _engine_worker(self) -> None:
-        while not self._worker_stop.is_set():
-            t0 = time.monotonic()
-            hz = 100
-            try:
-                with self._engine_lock:
-                    hk_down = is_vk_down(self.settings.toggle_hotkey)
-                    if hk_down and not self._prev_hotkey_down:
-                        self.output_enabled = not self.output_enabled
-                        if not self.output_enabled:
-                            self.engine.release_all()
-                    self._prev_hotkey_down = hk_down
+        high_res = begin_high_res_timer()
+        try:
+            while not self._worker_stop.is_set():
+                t0 = time.monotonic()
+                hz = 100
+                try:
+                    self.reader.clear_packet_signal()
+                    with self._engine_lock:
+                        hk_down = is_vk_down(self.settings.toggle_hotkey)
+                        if hk_down and not self._prev_hotkey_down:
+                            self.output_enabled = not self.output_enabled
+                            if not self.output_enabled:
+                                self.engine.release_all()
+                        self._prev_hotkey_down = hk_down
 
-                    snap = self.reader.read_snapshot(self.settings)
-                    if self.cal_session.active and snap.receiving_packets:
-                        self.cal_session.update(snap.raw_axes)
+                        snap = self.reader.read_snapshot(self.settings)
+                        if self.cal_session.active and snap.receiving_packets:
+                            self.cal_session.update(snap.raw_axes)
 
-                    active_ids = set(
-                        self.engine.process_frame(
-                            snap.channels,
-                            self.settings,
-                            output_enabled=self.output_enabled,
-                            connected=snap.receiving_packets,
+                        active_ids = set(
+                            self.engine.process_frame(
+                                snap.channels,
+                                self.settings,
+                                output_enabled=self.output_enabled,
+                                connected=snap.receiving_packets,
+                            )
                         )
-                    )
-                    self._latest_snap = snap
-                    self._latest_active_ids = active_ids
-                    self._latest_computed = dict(self.engine.computed_channels)
-                    self._latest_suppressed = set(self.engine.suppressed_hardware_ids)
-                    hz = max(30, self.settings.poll_hz)
-            except Exception:
-                pass
+                        self._latest_snap = snap
+                        self._latest_active_ids = active_ids
+                        self._latest_computed = dict(self.engine.computed_channels)
+                        self._latest_suppressed = set(self.engine.suppressed_hardware_ids)
+                        hz = max(30, self.settings.poll_hz)
+                except Exception:
+                    pass
 
-            elapsed = time.monotonic() - t0
-            self._worker_stop.wait(max(0.002, (1.0 / hz) - elapsed))
+                elapsed = time.monotonic() - t0
+                wait_dt = max(0.001, (1.0 / hz) - elapsed)
+                self.reader.wait_for_packet(wait_dt)
+        finally:
+            if high_res:
+                end_high_res_timer()
 
     def _live_value_for_channel(
         self,
@@ -1083,55 +1240,11 @@ class MainWindow(QMainWindow):
             self._last_ui_output_enabled = out_enabled
             self._style_master_button()
 
-        if not snap.port_open and not self.port_combo.isEnabled():
-            self._style_connect_button(False)
-            self.port_combo.setEnabled(True)
-            self.baud_combo.setEnabled(True)
-            self.refresh_ports_btn.setEnabled(True)
+        is_open = bool(snap.port_open)
+        if is_open != self._ui_serial_connected or self.port_combo.isEnabled() == is_open:
+            self._sync_serial_ui_state(is_open)
 
-        status_key = (snap.port_open, snap.receiving_packets, snap.telemetry_muted, snap.port_name)
-        if status_key != self._last_status_key:
-            self._last_status_key = status_key
-            if snap.port_open and snap.receiving_packets:
-                self.conn_badge.setText(f"● Live ({snap.port_name})")
-                self.conn_badge.setStyleSheet(
-                    """
-                    background-color: #0C4A6E;
-                    color: #E0F2FE;
-                    border: 1px solid #38BDF8;
-                    border-radius: 8px;
-                    padding: 6px 8px;
-                    font-weight: 700;
-                    font-size: 11px;
-                    """
-                )
-            elif snap.port_open:
-                hint = "Muted (D5 x6 on TX)" if snap.telemetry_muted else "Waiting [RCV] (D5 x6)"
-                self.conn_badge.setText(f"◐ {snap.port_name}: {hint}")
-                self.conn_badge.setStyleSheet(
-                    """
-                    background-color: #172554;
-                    color: #93C5FD;
-                    border: 1px solid #3B82F6;
-                    border-radius: 8px;
-                    padding: 6px 8px;
-                    font-weight: 700;
-                    font-size: 11px;
-                    """
-                )
-            else:
-                self.conn_badge.setText("○ Disconnected")
-                self.conn_badge.setStyleSheet(
-                    """
-                    background-color: #050914;
-                    color: #64748B;
-                    border: 1px solid #1B2D4F;
-                    border-radius: 8px;
-                    padding: 6px 8px;
-                    font-weight: 700;
-                    font-size: 11px;
-                    """
-                )
+        self._update_conn_badge(snap)
 
         self.rate_badge.setText(f"{snap.packet_hz:4.1f} Hz")
 
@@ -1548,7 +1661,7 @@ class MainWindow(QMainWindow):
         b = self._find_binding(cid, bid)
         profile = self.settings.get_active_profile()
         ch_cfg = profile.channels.get(cid)
-        if b is None or ch_cfg is None or not is_mouse_move_action(b.key):
+        if b is None or ch_cfg is None or not is_mouse_curve_action(b.key):
             return
         spec = ch_cfg.to_meta()
         dlg = MouseCurveDialog(
@@ -1634,19 +1747,20 @@ class MainWindow(QMainWindow):
 
         ch_cfg = self.settings.get_active_profile().channels[self._selected_channel_id]
         spec = ch_cfg.to_meta()
-        is_mouse_move = is_mouse_move_action(b.key)
-        is_tap = (not is_mouse_move) and (b.mode == "tap")
+        is_curve = is_mouse_curve_action(b.key)
+        is_tap = (not is_curve) and (b.mode == "tap")
 
         self.drawer.insp_title.setText(f"{spec.code}")
         self.drawer.insp_key_btn.setText(f"{b.key}")
         self.drawer.insp_color_btn.set_swatch_color(b.color)
 
-        self.drawer.insp_mode_combo.setVisible(not is_mouse_move)
+        self.drawer.insp_mode_combo.setVisible(not is_curve)
         self.drawer.insp_tap_delay_spin.setVisible(is_tap)
         self.drawer.insp_tap_count_spin.setVisible(is_tap)
-        self.drawer.insp_speed_spin.setVisible(is_mouse_move)
-        self.drawer.insp_curve_btn.setVisible(is_mouse_move)
-        self.drawer.insp_prop_chk.setVisible(is_mouse_move)
+        self.drawer.insp_speed_spin.setVisible(is_curve)
+        self.drawer.insp_speed_spin.setSuffix(" sc" if is_mouse_scroll_action(b.key) else " px")
+        self.drawer.insp_curve_btn.setVisible(is_curve)
+        self.drawer.insp_prop_chk.setVisible(is_curve)
 
         widgets = (
             self.drawer.insp_mode_combo,
@@ -1696,7 +1810,7 @@ class MainWindow(QMainWindow):
             if (b.mode, b.tap_delay_ms, b.tap_count) != old_tap_sig:
                 self.engine.reset_tap_state(b.id)
 
-        is_tap = (not is_mouse_move_action(b.key)) and (b.mode == "tap")
+        is_tap = (not is_mouse_curve_action(b.key)) and (b.mode == "tap")
         self.drawer.insp_tap_delay_spin.setVisible(is_tap)
         self.drawer.insp_tap_count_spin.setVisible(is_tap)
         self._refresh_card(self._selected_channel_id)
@@ -1713,7 +1827,10 @@ class MainWindow(QMainWindow):
         spec = ch_cfg.to_meta()
         self.drawer.ch_code_lbl.setText(spec.code)
         if ch_cfg.source_kind == "mixup":
-            self.drawer.ch_type_lbl.setText("MIX-UP")
+            if ch_cfg.mix_rule and ch_cfg.mix_rule.analog_source_hw is not None:
+                self.drawer.ch_type_lbl.setText("ANALOG MIX")
+            else:
+                self.drawer.ch_type_lbl.setText("MIX-UP")
         elif spec.hw_group == "aux":
             self.drawer.ch_type_lbl.setText("HW AUX")
         else:

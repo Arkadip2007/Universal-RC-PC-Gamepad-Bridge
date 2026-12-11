@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.mapper import CURVE_PRESETS, compute_stick_penetration, evaluate_curve
+from app.input_win32 import is_mouse_scroll_action
+from app.mapper import CURVE_PRESETS, SCROLL_RATE_SCALE, compute_stick_penetration, evaluate_curve
 from app.models import DEFAULT_MOUSE_CURVE, RangeBinding, normalize_curve_points
 from app.widgets.animated_button import AnimatedPillButton
 
@@ -206,10 +207,15 @@ class CurveGraphCanvas(QWidget):
             self.update()
 
             px, py = self.binding.mouse_curve[idx]
-            spd = py * self.binding.mouse_speed
+            if is_mouse_scroll_action(self.binding.key):
+                spd = py * self.binding.mouse_speed * SCROLL_RATE_SCALE
+                unit_txt = f"{spd:.1f} /s"
+            else:
+                spd = py * self.binding.mouse_speed
+                unit_txt = f"{spd:.1f} px/tick"
             QToolTip.showText(
                 event.globalPosition().toPoint(),
-                f"Stick: {px * 100:.0f}%  |  Speed: {py * 100:.0f}% ({spd:.1f} px/tick)",
+                f"Stick: {px * 100:.0f}%  |  Speed: {py * 100:.0f}% ({unit_txt})",
                 self,
             )
             event.accept()
@@ -222,9 +228,14 @@ class CurveGraphCanvas(QWidget):
         if h_idx is not None:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
             px, py = self.binding.mouse_curve[h_idx]
-            spd = py * self.binding.mouse_speed
+            if is_mouse_scroll_action(self.binding.key):
+                spd = py * self.binding.mouse_speed * SCROLL_RATE_SCALE
+                unit_txt = f"{spd:.1f} /s"
+            else:
+                spd = py * self.binding.mouse_speed
+                unit_txt = f"{spd:.1f} px/tick"
             self.setToolTip(
-                f"Point {h_idx + 1}: Stick {px * 100:.0f}% → {py * 100:.0f}% ({spd:.1f} px/tick)\n"
+                f"Point {h_idx + 1}: Stick {px * 100:.0f}% → {py * 100:.0f}% ({unit_txt})\n"
                 "Drag to adjust • Double-click graph to add point • Right-click inner point to remove"
             )
         else:
@@ -469,7 +480,7 @@ class MouseCurveDialog(QDialog):
         spd_lbl.setStyleSheet("color: #CBD5E1; font-weight: 600;")
         self.speed_spin = QSpinBox()
         self.speed_spin.setRange(1, 60)
-        self.speed_spin.setSuffix(" px")
+        self.speed_spin.setSuffix(" sc" if is_mouse_scroll_action(binding.key) else " px")
         self.speed_spin.setValue(binding.mouse_speed)
         self.speed_spin.valueChanged.connect(self._on_params_changed)
 
@@ -566,9 +577,13 @@ class MouseCurveDialog(QDialog):
             mult = evaluate_curve(self.binding.mouse_curve, pen, smooth=self.binding.mouse_curve_smooth)
             if not self.binding.mouse_proportional:
                 mult = 1.0
-            px = mult * self.binding.mouse_speed
             self.canvas.set_live_penetration(pen)
-            self.live_readout.setText(f"Live ({val}): {px:.1f} px/tick")
+            if is_mouse_scroll_action(self.binding.key):
+                rate = mult * self.binding.mouse_speed * SCROLL_RATE_SCALE
+                self.live_readout.setText(f"Live ({val}): {rate:.1f} notch/s")
+            else:
+                px = mult * self.binding.mouse_speed
+                self.live_readout.setText(f"Live ({val}): {px:.1f} px/tick")
         else:
             self.canvas.set_live_penetration(None)
             self.live_readout.setText(f"Outside ({val})")

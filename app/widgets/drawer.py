@@ -100,17 +100,17 @@ class SlidingEditorDrawer(QFrame):
         self.insp_speed_spin = QSpinBox()
         self.insp_speed_spin.setRange(1, 60)
         self.insp_speed_spin.setPrefix("Max ")
-        self.insp_speed_spin.setMinimumWidth(78)
+        self.insp_speed_spin.setMinimumWidth(86)
         self.insp_speed_spin.setVisible(False)
 
         self.insp_curve_btn = AnimatedPillButton("∿ Curve Graph", variant="cyan", radius=8.0)
         self.insp_curve_btn.setFixedSize(112, 29)
-        self.insp_curve_btn.setToolTip("Open interactive Mouse Speed Curve Graph popup")
+        self.insp_curve_btn.setToolTip("Open interactive Speed Curve Graph popup")
         self.insp_curve_btn.setVisible(False)
 
         self.insp_prop_chk = QCheckBox("Curve")
         self.insp_prop_chk.setStyleSheet("border: none;")
-        self.insp_prop_chk.setToolTip("Use curve-scaled mouse speed (uncheck for constant speed)")
+        self.insp_prop_chk.setToolTip("Use curve-scaled speed (uncheck for constant speed)")
         self.insp_prop_chk.setVisible(False)
 
         self.insp_min_spin = QSpinBox()

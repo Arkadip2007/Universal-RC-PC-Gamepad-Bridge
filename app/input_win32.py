@@ -11,7 +11,23 @@ from typing import Iterable
 import pydirectinput
 
 pydirectinput.FAILSAFE = False
-pydirectinput.PAUSE = 0.001
+pydirectinput.PAUSE = 0.0
+
+
+def begin_high_res_timer() -> bool:
+    """Request 1 ms Windows timer resolution to eliminate 15.6 ms wait jitter."""
+    try:
+        return int(ctypes.windll.winmm.timeBeginPeriod(1)) == 0
+    except Exception:
+        return False
+
+
+def end_high_res_timer() -> None:
+    """Release the 1 ms Windows timer resolution request."""
+    try:
+        ctypes.windll.winmm.timeEndPeriod(1)
+    except Exception:
+        pass
 
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -154,6 +170,12 @@ def is_mouse_scroll_action(spec: str) -> bool:
     return normalize_key_spec(spec) in MOUSE_SCROLL_DIRS
 
 
+def is_mouse_curve_action(spec: str) -> bool:
+    """Return True if action supports Speed + Curve Graph (Mouse Move or Mouse Scroll)."""
+    canon = normalize_key_spec(spec)
+    return canon in MOUSE_MOVE_DIRS or canon in MOUSE_SCROLL_DIRS
+
+
 def is_vk_down(key_name: str) -> bool:
     vk = KEY_NAME_TO_VK.get(_KEY_LOOKUP.get(key_name.lower(), key_name))
     if vk is None:
@@ -178,6 +200,14 @@ def send_mouse_move(dx: int, dy: int) -> None:
     )
 
 
+def send_mouse_scroll(notches: int) -> None:
+    """Emit discrete mouse wheel notches (+Up / -Down) compatible with Windows apps and games."""
+    if notches == 0:
+        return
+    delta = ctypes.c_uint32(int(notches) * WHEEL_DELTA).value
+    _user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
+
+
 def send_tokens(tokens: Iterable[str], press: bool) -> None:
     token_list = list(tokens)
     if not press:
@@ -197,9 +227,9 @@ def send_tokens(tokens: Iterable[str], press: bool) -> None:
             if pdi_key:
                 try:
                     if press:
-                        pydirectinput.keyDown(pdi_key, _pause=True)
+                        pydirectinput.keyDown(pdi_key, _pause=False)
                     else:
-                        pydirectinput.keyUp(pdi_key, _pause=True)
+                        pydirectinput.keyUp(pdi_key, _pause=False)
                 except Exception:
                     pass
 

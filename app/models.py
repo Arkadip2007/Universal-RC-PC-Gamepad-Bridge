@@ -180,6 +180,8 @@ class MixRule:
                 MixCondition(source_hw=6, trigger="range", min_val=1800, max_val=2000),
             ]
         valid_sources = {c.source_hw for c in self.conditions}
+        if self.analog_source_hw is not None and self.analog_source_hw in HARDWARE_BY_ID:
+            valid_sources.add(self.analog_source_hw)
         self.suppress_hw_ids = [
             int(hid) for hid in self.suppress_hw_ids if int(hid) in HARDWARE_BY_ID and int(hid) in valid_sources
         ]
@@ -193,17 +195,33 @@ class MixRule:
             return set()
         if self.suppress_hw_ids:
             return set(self.suppress_hw_ids)
-        return {c.source_hw for c in self.conditions}
+        ids = {c.source_hw for c in self.conditions}
+        if self.analog_source_hw is not None and self.analog_source_hw in HARDWARE_BY_ID:
+            ids.add(self.analog_source_hw)
+        return ids
 
     def summary_text(self) -> str:
         """Return compact inline rule summary string for card header & tooltips."""
         joiner = " ∧ " if self.logic == "AND" else " ∨ "
         cond_part = joiner.join(c.summary_text() for c in self.conditions)
+        out_tag = (
+            f" → Analog {HARDWARE_BY_ID[self.analog_source_hw].code}"
+            if self.analog_source_hw in HARDWARE_BY_ID
+            else ""
+        )
         if self.conflict_mode == "exclusive":
-            prio = f"Exclusive ({self.observation_ms}ms)"
+            all_src = {c.source_hw for c in self.conditions}
+            if self.analog_source_hw in HARDWARE_BY_ID:
+                all_src.add(self.analog_source_hw)
+            supp = sorted(self.effective_suppressed_hw_ids())
+            if supp and len(supp) < len(all_src):
+                names = ",".join(f"CH-{h}" for h in supp)
+                prio = f"Exclusive[{names}] ({self.observation_ms}ms)"
+            else:
+                prio = f"Exclusive ({self.observation_ms}ms)"
         else:
             prio = "Co-Exist"
-        return f"{cond_part}  •  {prio}"
+        return f"{cond_part}{out_tag}  •  {prio}"
 
     @classmethod
     def from_dict(cls, data: dict) -> MixRule:
@@ -410,10 +428,10 @@ class ChannelConfig:
                 self.short_desc = spec.short_desc
             self.mix_rule = None
         else:
-            self.kind = "mixup"
             self.hardware_channel = None
             assert self.mix_rule is not None
             self.mix_rule.normalized()
+            self.kind = "stick_center" if self.mix_rule.analog_source_hw is not None else "mixup"
             if not self.name:
                 self.name = f"Mix-Up #{self.channel_id}"
             self.short_desc = self.mix_rule.summary_text()
@@ -499,6 +517,14 @@ class Profile:
         return self
 
     def ordered_channels(self) -> list[ChannelConfig]:
+        """Return channels in display/evaluation order with zero-cost fast path."""
+        channels = self.channels
+        order = self.channel_order
+        if len(order) == len(channels):
+            try:
+                return [channels[cid] for cid in order]
+            except KeyError:
+                pass
         self.ensure_normalized()
         return [self.channels[cid] for cid in self.channel_order]
 
