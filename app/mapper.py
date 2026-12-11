@@ -1,9 +1,10 @@
-"""Channel mapping engine, PCHIP monotone curve evaluation, and interval lane packing."""
+"""Channel mapping engine, PCHIP curves, Mix-Up logic, N-tap gestures, and Observation Hold-Off."""
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Callable
 
 from app.input_win32 import (
@@ -18,8 +19,12 @@ from app.input_win32 import (
 )
 from app.models import (
     AppSettings,
+    ChannelConfig,
+    MixCondition,
     Profile,
     RC_CENTER,
+    RC_MAX,
+    RC_MIN,
     RangeBinding,
     normalize_curve_points,
 )
@@ -27,6 +32,7 @@ from app.models import (
 _MODIFIER_TOKENS = {"Shift", "LShift", "RShift", "Ctrl", "LCtrl", "RCtrl", "Alt", "LAlt", "RAlt"}
 _REPEAT_INITIAL_DELAY_S = 0.42
 _REPEAT_INTERVAL_S = 0.04
+_MULTITAP_MIN_PULSE_S = 0.18
 
 CURVE_PRESETS: dict[str, list[list[float]]] = {
     "Linear": [[0.0, 0.0], [0.25, 0.25], [0.5, 0.5], [0.75, 0.75], [1.0, 1.0]],
@@ -40,8 +46,7 @@ CURVE_PRESETS: dict[str, list[list[float]]] = {
 def evaluate_curve(points: list[list[float]], t: float, smooth: bool = True) -> float:
     """
     Evaluate a user-defined response curve at normalized stick penetration t in [0..1].
-    When smooth=True, uses Fritsch-Carlson Monotone Cubic Hermite (PCHIP) so the curve
-    passes smoothly through every control point without overshooting [0.0..1.0].
+    When smooth=True, uses Fritsch-Carlson Monotone Cubic Hermite (PCHIP).
     """
     pts = normalize_curve_points(points)
     t = max(0.0, min(1.0, float(t)))
@@ -52,7 +57,6 @@ def evaluate_curve(points: list[list[float]], t: float, smooth: bool = True) -> 
     if t >= pts[-1][0]:
         return pts[-1][1]
 
-    # Locate segment k where pts[k][0] <= t <= pts[k+1][0]
     k = 0
     for i in range(n - 1):
         if pts[i][0] <= t <= pts[i + 1][0]:
@@ -67,11 +71,9 @@ def evaluate_curve(points: list[list[float]], t: float, smooth: bool = True) -> 
     if not smooth or n == 2:
         return max(0.0, min(1.0, y0 + s * (y1 - y0)))
 
-    # Secant slopes
     hs = [max(1e-6, pts[i + 1][0] - pts[i][0]) for i in range(n - 1)]
     ds = [(pts[i + 1][1] - pts[i][1]) / hs[i] for i in range(n - 1)]
 
-    # Tangents using Fritsch-Carlson monotone method
     ms = [0.0] * n
     for i in range(1, n - 1):
         if ds[i - 1] * ds[i] <= 0.0:
@@ -81,13 +83,10 @@ def evaluate_curve(points: list[list[float]], t: float, smooth: bool = True) -> 
             w2 = hs[i] + 2.0 * hs[i - 1]
             ms[i] = (w1 + w2) / (w1 / ds[i - 1] + w2 / ds[i])
 
-    # Endpoint tangents clamped for strict monotonicity
     def _edge_tangent(h_a: float, h_b: float, d_a: float, d_b: float) -> float:
         m = ((2.0 * h_a + h_b) * d_a - h_a * d_b) / (h_a + h_b)
         if m * d_a <= 0.0:
             return 0.0
-        if d_a * d_b <= 0.0 and abs(m) > abs(3.0 * d_a):
-            return 3.0 * d_a
         if abs(m) > abs(3.0 * d_a):
             return 3.0 * d_a
         return m
@@ -172,8 +171,17 @@ class _TapSequenceState:
     next_fire_at: float = 0.0
 
 
+@dataclass
+class _ConditionGestureState:
+    prev_in_range: bool = False
+    tap_times: deque[float] = field(default_factory=deque)
+    armed_hold: bool = False
+    pulse_until: float = 0.0
+    latched: bool = False
+
+
 class MappingEngine:
-    """Evaluates live 1000..2000 RC values and injects keyboard and mouse actions."""
+    """Evaluates live RC values, Mix-Up programmable rules, observation delays, and injects keys."""
 
     def __init__(
         self,
@@ -188,14 +196,28 @@ class MappingEngine:
         self._tap_states: dict[str, _TapSequenceState] = {}
         self._pending_taps: list[_PendingTap] = []
         self._hold_repeat_next: dict[str, float] = {}
+        self._cond_states: dict[tuple[int, str], _ConditionGestureState] = {}
+        self._hw_obs_start: dict[int, float] = {}
+        self._hw_release_guard_until: dict[int, float] = {}
+        self._prev_suppressed_hw: set[int] = set()
         self._primed: bool = False
         self._mouse_frac_x: float = 0.0
         self._mouse_frac_y: float = 0.0
         self.active_binding_ids: set[str] = set()
+        self.computed_channels: dict[int, int] = {}
+        self.suppressed_hardware_ids: set[int] = set()
 
     def reset_tap_state(self, binding_id: str) -> None:
         """Reset tap sequence counters for a binding after user edits tap settings."""
         self._tap_states.pop(binding_id, None)
+
+    def reset_mixup_state(self, channel_id: int | None = None) -> None:
+        """Reset N-tap / latch gesture state for one or all Mix-Up channels."""
+        if channel_id is None:
+            self._cond_states.clear()
+        else:
+            for key in [k for k in self._cond_states if k[0] == channel_id]:
+                del self._cond_states[key]
 
     def _acquire_tokens(self, owner_id: str, tokens: list[str]) -> bool:
         to_press: list[str] = []
@@ -231,10 +253,176 @@ class MappingEngine:
         self._pending_taps.clear()
         self._tap_states.clear()
         self._hold_repeat_next.clear()
+        self._cond_states.clear()
+        self._hw_obs_start.clear()
+        self._hw_release_guard_until.clear()
+        self._prev_suppressed_hw.clear()
         self._primed = False
         self._mouse_frac_x = 0.0
         self._mouse_frac_y = 0.0
         self.active_binding_ids.clear()
+        self.suppressed_hardware_ids.clear()
+
+    def _eval_condition(
+        self,
+        channel_id: int,
+        cond: MixCondition,
+        raw_val: int,
+        now: float,
+    ) -> bool:
+        in_range = cond.min_val <= raw_val <= cond.max_val
+        if cond.trigger == "range":
+            return in_range
+
+        key = (channel_id, cond.id)
+        st = self._cond_states.get(key)
+        if st is None:
+            st = _ConditionGestureState(prev_in_range=in_range)
+            self._cond_states[key] = st
+            return False
+
+        gap_s = cond.tap_gap_ms / 1000.0
+        rising = in_range and not st.prev_in_range
+        if rising:
+            if st.tap_times and (now - st.tap_times[-1]) > gap_s:
+                st.tap_times.clear()
+            st.tap_times.append(now)
+            n_taps = len(st.tap_times)
+
+            if cond.trigger == "multi_tap":
+                if n_taps >= cond.start_taps:
+                    st.armed_hold = True
+                    st.pulse_until = now + _MULTITAP_MIN_PULSE_S
+                    st.tap_times.clear()
+            elif cond.trigger == "latch_tap":
+                if not st.latched and n_taps >= cond.start_taps:
+                    st.latched = True
+                    st.tap_times.clear()
+                elif st.latched and n_taps >= cond.stop_taps:
+                    st.latched = False
+                    st.tap_times.clear()
+
+        if st.tap_times and (now - st.tap_times[-1]) > gap_s and not in_range:
+            st.tap_times.clear()
+
+        st.prev_in_range = in_range
+
+        if cond.trigger == "latch_tap":
+            return st.latched
+
+        # multi_tap: stays True while held on final tap OR during minimum pulse window
+        if st.armed_hold and in_range:
+            return True
+        if now < st.pulse_until:
+            return True
+        if not in_range:
+            st.armed_hold = False
+        return False
+
+    def _compute_mixups_and_suppression(
+        self,
+        hw_vals: dict[int, int],
+        profile: Profile,
+        now: float,
+    ) -> tuple[dict[int, int], set[int]]:
+        """Evaluate Mix-Up rules, virtual values, parent suppression, and observation delays."""
+        eval_channels: dict[int, int] = dict(hw_vals)
+        valid_cond_keys: set[tuple[int, str]] = set()
+        mix_info: list[tuple[ChannelConfig, bool, dict[int, bool]]] = []
+        suppressed_hw_ids: set[int] = set()
+
+        for ch_cfg in profile.ordered_channels():
+            if ch_cfg.source_kind != "mixup" or ch_cfg.mix_rule is None:
+                continue
+            rule = ch_cfg.mix_rule
+            if not ch_cfg.enabled:
+                eval_channels[ch_cfg.channel_id] = RC_CENTER if rule.analog_source_hw else RC_MIN
+                continue
+
+            cond_results: list[bool] = []
+            by_hw: dict[int, bool] = {}
+            for cond in rule.conditions:
+                valid_cond_keys.add((ch_cfg.channel_id, cond.id))
+                raw_val = hw_vals.get(cond.source_hw, RC_CENTER if cond.source_hw <= 4 else RC_MIN)
+                ok = self._eval_condition(ch_cfg.channel_id, cond, raw_val, now)
+                cond_results.append(ok)
+                by_hw[cond.source_hw] = by_hw.get(cond.source_hw, False) or ok
+
+            mix_active = bool(cond_results) and (
+                all(cond_results) if rule.logic == "AND" else any(cond_results)
+            )
+            if rule.analog_source_hw is not None:
+                eval_channels[ch_cfg.channel_id] = (
+                    hw_vals.get(rule.analog_source_hw, RC_CENTER) if mix_active else RC_CENTER
+                )
+            else:
+                eval_channels[ch_cfg.channel_id] = RC_MAX if mix_active else RC_MIN
+
+            mix_info.append((ch_cfg, mix_active, by_hw))
+            if mix_active and rule.conflict_mode == "exclusive":
+                suppressed_hw_ids.update(rule.effective_suppressed_hw_ids())
+
+        # Remove stale condition trackers for deleted Mix-Up channels/rules
+        for k in [key for key in self._cond_states if key not in valid_cond_keys]:
+            del self._cond_states[k]
+
+        # Trailing release guard: prevent ghost parent clicks if two switches release slightly apart
+        released_from_supp = self._prev_suppressed_hw - suppressed_hw_ids
+        for hw_id in released_from_supp:
+            guard_ms = max(
+                (
+                    cfg.mix_rule.observation_ms
+                    for cfg, _, _ in mix_info
+                    if cfg.mix_rule
+                    and cfg.mix_rule.conflict_mode == "exclusive"
+                    and hw_id in cfg.mix_rule.effective_suppressed_hw_ids()
+                ),
+                default=0,
+            )
+            if guard_ms > 0:
+                self._hw_release_guard_until[hw_id] = now + (guard_ms / 1000.0)
+        self._prev_suppressed_hw = set(suppressed_hw_ids)
+
+        # Leading observation window: hold back standalone parent firing briefly while combo completes
+        held_hw_ids: set[int] = set()
+        for ch_cfg in profile.ordered_channels():
+            if ch_cfg.source_kind != "hardware" or ch_cfg.hardware_channel is None or not ch_cfg.enabled:
+                continue
+            hw_id = ch_cfg.hardware_channel
+            val = eval_channels.get(hw_id, RC_CENTER if hw_id <= 4 else RC_MIN)
+            own_matched = any(b.contains(val) for b in ch_cfg.bindings)
+
+            if not own_matched:
+                self._hw_obs_start.pop(hw_id, None)
+                self._hw_release_guard_until.pop(hw_id, None)
+                continue
+
+            if hw_id in suppressed_hw_ids:
+                self._hw_obs_start.pop(hw_id, None)
+                continue
+
+            guard_until = self._hw_release_guard_until.get(hw_id, 0.0)
+            if now < guard_until:
+                held_hw_ids.add(hw_id)
+                continue
+            self._hw_release_guard_until.pop(hw_id, None)
+
+            obs_ms = 0
+            for mix_cfg, mix_active, by_hw in mix_info:
+                rule = mix_cfg.mix_rule
+                if mix_active or rule is None or rule.conflict_mode != "exclusive":
+                    continue
+                if hw_id in rule.effective_suppressed_hw_ids() and by_hw.get(hw_id, False):
+                    obs_ms = max(obs_ms, rule.observation_ms)
+
+            if obs_ms > 0:
+                start_t = self._hw_obs_start.setdefault(hw_id, now)
+                if (now - start_t) < (obs_ms / 1000.0):
+                    held_hw_ids.add(hw_id)
+            else:
+                self._hw_obs_start.pop(hw_id, None)
+
+        return eval_channels, suppressed_hw_ids | held_hw_ids
 
     def process_frame(
         self,
@@ -249,11 +437,19 @@ class MappingEngine:
         if not output_enabled or (not connected and settings.release_on_disconnect):
             self.release_all()
             if connected:
-                self.active_binding_ids = _matching_binding_ids(channels, profile)
+                eval_channels, blocked_hw = self._compute_mixups_and_suppression(channels, profile, now)
+                self.computed_channels = eval_channels
+                self.suppressed_hardware_ids = blocked_hw
+                self.active_binding_ids = _matching_binding_ids(eval_channels, profile, blocked_hw)
+            else:
+                self.computed_channels = dict(channels)
+                self.suppressed_hardware_ids = set()
             return self.active_binding_ids
 
         if not connected:
             self.active_binding_ids.clear()
+            self.computed_channels = dict(channels)
+            self.suppressed_hardware_ids = set()
             return self.active_binding_ids
 
         still_pending: list[_PendingTap] = []
@@ -266,18 +462,29 @@ class MappingEngine:
                 pending_ids.add(tap.binding_id)
         self._pending_taps = still_pending
 
+        eval_channels, blocked_hw = self._compute_mixups_and_suppression(channels, profile, now)
+        self.computed_channels = eval_channels
+        self.suppressed_hardware_ids = blocked_hw
+
         desired_hold: dict[str, list[str]] = {}
         current_tap_inside: set[str] = set()
         triggered_ids: set[str] = set()
         mouse_dx = 0.0
         mouse_dy = 0.0
 
-        for cid, ch_cfg in profile.channels.items():
+        for ch_cfg in profile.ordered_channels():
             if not ch_cfg.enabled:
                 continue
-            val = channels.get(cid)
+            if ch_cfg.source_kind == "hardware" and ch_cfg.hardware_channel in blocked_hw:
+                continue
+
+            if ch_cfg.source_kind == "hardware" and ch_cfg.hardware_channel is not None:
+                val = eval_channels.get(ch_cfg.hardware_channel)
+            else:
+                val = eval_channels.get(ch_cfg.channel_id)
             if val is None:
                 continue
+
             for binding in ch_cfg.bindings:
                 if not binding.contains(val):
                     continue
@@ -378,12 +585,23 @@ class MappingEngine:
         return triggered_ids
 
 
-def _matching_binding_ids(channels: dict[int, int], profile: Profile) -> set[str]:
+def _matching_binding_ids(
+    channels: dict[int, int],
+    profile: Profile,
+    blocked_hw: set[int] | None = None,
+) -> set[str]:
     matched: set[str] = set()
-    for cid, ch_cfg in profile.channels.items():
+    blocked = blocked_hw or set()
+    for ch_cfg in profile.ordered_channels():
         if not ch_cfg.enabled:
             continue
-        val = channels.get(cid)
+        if ch_cfg.source_kind == "hardware" and ch_cfg.hardware_channel in blocked:
+            continue
+        val = (
+            channels.get(ch_cfg.hardware_channel)
+            if ch_cfg.source_kind == "hardware" and ch_cfg.hardware_channel is not None
+            else channels.get(ch_cfg.channel_id)
+        )
         if val is None:
             continue
         for binding in ch_cfg.bindings:

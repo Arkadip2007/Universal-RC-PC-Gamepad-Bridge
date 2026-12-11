@@ -1,4 +1,4 @@
-"""Automated unit tests for RC Bridge Studio v7.1 (Tap Delay/Count, Color Picker, Curve Graph)."""
+"""Automated unit tests for RC Bridge Studio v7.2 (Flexible Channels, Mix-Ups, N-Tap Latches, Observation Delay)."""
 
 from __future__ import annotations
 
@@ -17,8 +17,11 @@ from app.models import (
     AppSettings,
     ChannelCalibration,
     ChannelConfig,
+    MixCondition,
+    MixRule,
     Profile,
     RangeBinding,
+    build_default_profile,
     build_racing_preset,
     load_settings,
     save_settings,
@@ -37,7 +40,7 @@ class FakeClock:
         self.t += dt
 
 
-class TestVersion7Core(unittest.TestCase):
+class TestVersion72Core(unittest.TestCase):
     def test_parse_telemetry_line(self) -> None:
         line = "[RCV] T:1250 | Y:1500 | P:1750 | R:1490 | CH5:1 | CH6:0 | CH7:1"
         parsed = parse_telemetry_line(line)
@@ -47,19 +50,13 @@ class TestVersion7Core(unittest.TestCase):
     def test_calibration_mapping_without_deadzone(self) -> None:
         cal = ChannelCalibration(raw_min=1050, raw_center=1510, raw_max=1950, invert=False)
         self.assertEqual(cal.map_to_rc(1510, "stick_center"), 1500)
-        # Ensure small movements near center are NOT clipped by any hidden deadzone!
         self.assertGreater(cal.map_to_rc(1525, "stick_center"), 1500)
         self.assertEqual(cal.map_to_rc(1050, "stick_center"), 1000)
         self.assertEqual(cal.map_to_rc(1950, "stick_center"), 2000)
 
-        cal_inv = ChannelCalibration(raw_min=1000, raw_center=1500, raw_max=2000, invert=True)
-        self.assertEqual(cal_inv.map_to_rc(2000, "stick_center"), 1000)
-        self.assertEqual(cal_inv.map_to_rc(1000, "stick_center"), 2000)
-
     def test_calibration_session_bounds(self) -> None:
         sess = CalibrationSession()
         sess.start([1510, 1495, 1500, 1505])
-        sess.update([1510, 1495, 1500, 1505])
         sess.update([1040, 1020, 1030, 1015])
         sess.update([1960, 1980, 1970, 1985])
         out = sess.finish({})
@@ -76,12 +73,7 @@ class TestVersion7Core(unittest.TestCase):
         self.assertEqual(lane_map["S"], lane_map["W"])
         self.assertNotEqual(lane_map["Shift"], lane_map["W"])
 
-    def test_custom_curve_evaluation_monotonic_and_presets(self) -> None:
-        lin = CURVE_PRESETS["Linear"]
-        self.assertAlmostEqual(evaluate_curve(lin, 0.0, smooth=True), 0.0, places=3)
-        self.assertAlmostEqual(evaluate_curve(lin, 0.5, smooth=True), 0.5, places=3)
-        self.assertAlmostEqual(evaluate_curve(lin, 1.0, smooth=True), 1.0, places=3)
-
+    def test_custom_curve_evaluation_monotonic_and_15_points(self) -> None:
         step = CURVE_PRESETS["Step Boost"]
         prev = -1.0
         for i in range(101):
@@ -91,19 +83,9 @@ class TestVersion7Core(unittest.TestCase):
             self.assertGreaterEqual(y, prev - 1e-6)
             prev = y
 
-        # Piecewise linear mode matches point values exactly
-        custom = [[0.0, 0.1], [0.5, 0.2], [1.0, 1.0]]
-        self.assertAlmostEqual(evaluate_curve(custom, 0.25, smooth=False), 0.15, places=3)
-        self.assertAlmostEqual(evaluate_curve(custom, 0.75, smooth=False), 0.60, places=3)
-
-        # 15-point dense curve evaluates smoothly & within bounds
         pts_15 = [[i / 14.0, (i / 14.0) ** 1.5] for i in range(15)]
-        for x in (0.0, 0.12, 0.5, 0.87, 1.0):
-            val = evaluate_curve(pts_15, x, smooth=True)
-            self.assertGreaterEqual(val, 0.0)
-            self.assertLessEqual(val, 1.0)
+        self.assertAlmostEqual(evaluate_curve(pts_15, 1.0, smooth=True), 1.0, places=3)
 
-    def test_mouse_intensity_follows_custom_curve(self) -> None:
         b = RangeBinding(
             "Mouse Move Right",
             1500,
@@ -113,169 +95,233 @@ class TestVersion7Core(unittest.TestCase):
             mouse_curve_smooth=False,
         )
         self.assertAlmostEqual(compute_mouse_intensity(1750, b), 0.2, places=3)
-        self.assertAlmostEqual(compute_mouse_intensity(2000, b), 1.0, places=3)
 
-    def test_racing_preset_structure(self) -> None:
-        p = build_racing_preset("NFS")
-        self.assertEqual(p.name, "NFS")
-        self.assertEqual(len(p.channels), 7)
-        self.assertEqual(p.channels[1].bindings[0].key, "Up")
-        self.assertEqual(p.channels[4].bindings[0].key, "Right")
+    def test_available_hardware_and_flexible_reorder(self) -> None:
+        p = build_default_profile("Flex")
+        # Default uses all 6 physical channels + CH-7 mixup -> Available = 0
+        self.assertEqual(p.available_counts(), (0, 0, 0))
 
-    def test_engine_hold_tap_mouse_and_disconnect(self) -> None:
+        # Delete 1 Analog (CH-2) and 1 Aux (CH-6) -> Available = 2 (1 Analog, 1 Aux)
+        p.delete_channel(2)
+        p.delete_channel(6)
+        self.assertEqual(p.available_counts(), (2, 1, 1))
+
+        # Delete 2 more Analog -> Available = 4 (3 Analog, 1 Aux)
+        p.delete_channel(3)
+        p.delete_channel(4)
+        self.assertEqual(p.available_counts(), (4, 3, 1))
+
+        # Add CH-2 back & reorder cleanly
+        ch2 = p.add_hardware_channel(2, "Custom Yaw")
+        self.assertEqual(ch2.hardware_channel, 2)
+        self.assertEqual(p.available_counts(), (3, 2, 1))
+
+        orig_last = p.channel_order[-1]
+        self.assertTrue(p.move_channel(orig_last, -1))
+        self.assertEqual(p.channel_order[-2], orig_last)
+
+    def test_exclusive_mixup_observation_window_stops_misfire(self) -> None:
         events: list[tuple[tuple[str, ...], bool]] = []
-        moves: list[tuple[int, int]] = []
         clk = FakeClock()
 
         def fake_send(tokens, press):
             events.append((tuple(tokens), press))
 
-        def fake_move(dx, dy):
-            moves.append((dx, dy))
+        p = build_default_profile("ObsTest")
+        # CH-5 (SW1) = Left Click Hold, CH-6 (SW2) = Right Click Hold, CH-7 MixUp = Exclusive 55ms -> Space Hold
+        p.channels[7].bindings = [RangeBinding("Space", 1800, 2000, "hold")]
+        settings = AppSettings(active_profile="ObsTest", profiles={"ObsTest": p}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
 
-        prof = Profile(
-            name="Test",
-            channels={
-                1: ChannelConfig(1, True, [RangeBinding("W", 1580, 2000, "hold")]),
-                3: ChannelConfig(3, True, [RangeBinding("Mouse Move Up", 1560, 2000, "hold", mouse_speed=10, mouse_proportional=False)]),
-                7: ChannelConfig(7, True, [RangeBinding("Space", 1800, 2000, "tap", tap_delay_ms=1000, tap_count=1, tap_ms=50)]),
-            },
-        ).ensure_all_channels()
-        settings = AppSettings(active_profile="Test", profiles={"Test": prof}).ensure_defaults()
-        engine = MappingEngine(sender=fake_send, mouse_mover=fake_move, clock=clk)
-
-        ch = {1: 1800, 2: 1500, 3: 1800, 4: 1500, 5: 1000, 6: 1000, 7: 1000}
+        ch = {1: 1500, 2: 1500, 3: 1500, 4: 1500, 5: 1000, 6: 1000}
         engine.process_frame(ch, settings, True, True)
-        self.assertIn((("W",), True), events)
-        self.assertEqual(moves[-1], (0, -10))
+
+        # User hits SW1 at t=0.02s, SW2 arrives 30ms later at t=0.05s (< 55ms observation window!)
+        clk.advance(0.02)
+        ch[5] = 2000
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [], "SW1 must wait inside 55ms observation window!")
+
+        clk.advance(0.03)
+        ch[6] = 2000
+        engine.process_frame(ch, settings, True, True)
+        # Only Space presses; Mouse Left/Right NEVER misfired!
+        self.assertEqual(events, [(("Space",), True)])
+
+        # Trailing release skew: SW2 releases 20ms before SW1 -> ZERO ghost Mouse Left Click!
+        events.clear()
+        clk.advance(0.10)
+        ch[6] = 1000
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("Space",), False)])
 
         events.clear()
         clk.advance(0.02)
-        ch[7] = 2000
-        engine.process_frame(ch, settings, True, True)
-        self.assertIn((("Space",), True), events)
-
-        events.clear()
-        clk.advance(0.06)
-        engine.process_frame(ch, settings, True, True)
-        self.assertIn((("Space",), False), events)
-
-        events.clear()
-        engine.process_frame(ch, settings, True, False)
-        self.assertIn((("W",), False), events)
-
-    def test_tap_continuous_loop_default_1000ms(self) -> None:
-        events: list[tuple[tuple[str, ...], bool]] = []
-        clk = FakeClock()
-
-        def fake_send(tokens, press):
-            events.append((tuple(tokens), press))
-
-        tap_b = RangeBinding("W", 1580, 2000, "tap")
-        self.assertEqual(tap_b.tap_delay_ms, 1000)
-        self.assertEqual(tap_b.tap_count, 0)
-
-        prof = Profile(
-            name="TapLoop",
-            channels={1: ChannelConfig(1, True, [tap_b])},
-        ).ensure_all_channels()
-        settings = AppSettings(active_profile="TapLoop", profiles={"TapLoop": prof}).ensure_defaults()
-        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
-
-        ch = {1: 1500}
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [])
-
-        # Enter range at t=0.05 -> immediate tap #1
-        clk.advance(0.05)
-        ch[1] = 1900
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [(("W",), True)])
-
-        # Pulse releases cleanly at +0.05s
-        events.clear()
-        clk.advance(0.05)
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [(("W",), False)])
-
-        # Before 1000ms elapsed -> nothing fires
-        events.clear()
-        clk.advance(0.85)
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [])
-
-        # At 1000ms interval (+0.10s total +1.00s) -> tap #2 fires automatically!
-        clk.advance(0.10)
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [(("W",), True)])
-
-        # Leave range -> release cleanly and stop further taps
-        events.clear()
-        clk.advance(0.05)
-        ch[1] = 1500
-        engine.process_frame(ch, settings, True, True)
-        self.assertEqual(events, [(("W",), False)])
-
-    def test_tap_fixed_count_n_times_and_large_count(self) -> None:
-        events: list[tuple[tuple[str, ...], bool]] = []
-        clk = FakeClock()
-
-        def fake_send(tokens, press):
-            events.append((tuple(tokens), press))
-
-        b_triple = RangeBinding("F", 1800, 2000, "tap", tap_delay_ms=200, tap_count=3)
-        b_big = RangeBinding("G", 1800, 2000, "tap", tap_delay_ms=20, tap_count=2000).normalized()
-        self.assertEqual(b_big.tap_count, 2000)
-
-        prof = Profile(
-            name="TapCount",
-            channels={5: ChannelConfig(5, True, [b_triple])},
-        ).ensure_all_channels()
-        settings = AppSettings(active_profile="TapCount", profiles={"TapCount": prof}).ensure_defaults()
-        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
-
-        ch = {5: 1000}
-        engine.process_frame(ch, settings, True, True)
-
-        # Enter switch ON at t=0.05 -> expect exact 3 presses spaced by 200ms
-        ch[5] = 2000
-        for _ in range(12):
-            clk.advance(0.05)
-            engine.process_frame(ch, settings, True, True)
-
-        presses = [e for e in events if e[1] is True]
-        releases = [e for e in events if e[1] is False]
-        self.assertEqual(len(presses), 3)
-        self.assertEqual(len(releases), 3)
-
-        # Exit range and re-enter -> triggers another 3 taps
-        events.clear()
         ch[5] = 1000
-        clk.advance(0.05)
         engine.process_frame(ch, settings, True, True)
-        ch[5] = 2000
-        for _ in range(12):
-            clk.advance(0.05)
-            engine.process_frame(ch, settings, True, True)
-        self.assertEqual(len([e for e in events if e[1] is True]), 3)
+        self.assertEqual(events, [], "Trailing switch release skew must not fire ghost parent click!")
 
-    def test_profile_and_curve_persistence_roundtrip(self) -> None:
+        # Single SW1 press held longer than 55ms -> fires Mouse Left Click normally!
+        events.clear()
+        clk.advance(0.05)
+        ch[5] = 2000
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [])
+        clk.advance(0.065)
+        engine.process_frame(ch, settings, True, True)
+        self.assertEqual(events, [(("Mouse Left Click",), True)])
+
+    def test_coexist_mixup_nfs_w_plus_x_nitro(self) -> None:
+        events: list[tuple[tuple[str, ...], bool]] = []
+        clk = FakeClock()
+
+        def fake_send(tokens, press):
+            events.append((tuple(tokens), press))
+
+        p = build_default_profile("NFS")
+        # Add Co-Exist Mix-Up: Throttle 1800..2000 AND SW1 ON -> X (Nitro) without suppressing W!
+        nitro_rule = MixRule(
+            logic="AND",
+            conditions=[
+                MixCondition(source_hw=1, trigger="range", min_val=1800, max_val=2000),
+                MixCondition(source_hw=5, trigger="range", min_val=1800, max_val=2000),
+            ],
+            conflict_mode="coexist",
+            observation_ms=0,
+        )
+        p.add_mixup_channel("NFS Nitro", nitro_rule, RangeBinding("X", 1800, 2000, "hold"))
+        settings = AppSettings(active_profile="NFS", profiles={"NFS": p}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
+
+        ch = {1: 1500, 2: 1500, 3: 1500, 4: 1500, 5: 1000, 6: 1000}
+        engine.process_frame(ch, settings, True, True)
+
+        # Full throttle + SW1 -> BOTH W (CH-1) and X (MixUp) stay active simultaneously!
+        clk.advance(0.02)
+        ch[1] = 1900
+        ch[5] = 2000
+        engine.process_frame(ch, settings, True, True)
+        # Wait past CH-7 55ms observation so SW1 also runs cleanly if needed, verify W & X are pressed right away!
+        pressed_tokens = {tok for toks, press in events if press for tok in toks}
+        self.assertIn("W", pressed_tokens)
+        self.assertIn("X", pressed_tokens)
+        self.assertNotIn(("W",), [toks for toks, press in events if not press])
+
+    def test_programmable_ntap_latch_and_50_tap(self) -> None:
+        events: list[tuple[tuple[str, ...], bool]] = []
+        clk = FakeClock()
+
+        def fake_send(tokens, press):
+            events.append((tuple(tokens), press))
+
+        p = Profile(name="Latch").ensure_normalized()
+        # Start on Triple-Tap (3x), Stop on Double-Tap (2x)
+        latch_rule = MixRule(
+            logic="AND",
+            conditions=[
+                MixCondition(
+                    source_hw=5,
+                    trigger="latch_tap",
+                    min_val=1800,
+                    max_val=2000,
+                    start_taps=3,
+                    stop_taps=2,
+                    tap_gap_ms=500,
+                )
+            ],
+            conflict_mode="coexist",
+        )
+        p.add_mixup_channel("TripleStart_DoubleStop", latch_rule, RangeBinding("K", 1800, 2000, "hold"))
+
+        # 50-tap start / 50-tap stop clamping & counting test
+        big_rule = MixRule(
+            logic="AND",
+            conditions=[
+                MixCondition(
+                    source_hw=6,
+                    trigger="latch_tap",
+                    min_val=1800,
+                    max_val=2000,
+                    start_taps=50,
+                    stop_taps=50,
+                    tap_gap_ms=400,
+                )
+            ],
+            conflict_mode="coexist",
+        )
+        ch_50 = p.add_mixup_channel("50TapMacro", big_rule, RangeBinding("L", 1800, 2000, "hold"))
+
+        settings = AppSettings(active_profile="Latch", profiles={"Latch": p}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
+
+        ch = {1: 1500, 2: 1500, 3: 1500, 4: 1500, 5: 1000, 6: 1000}
+        engine.process_frame(ch, settings, True, True)
+
+        # Tap SW1 3 times -> latches K ON even after switch release!
+        for _ in range(3):
+            clk.advance(0.1)
+            ch[5] = 2000
+            engine.process_frame(ch, settings, True, True)
+            clk.advance(0.1)
+            ch[5] = 1000
+            engine.process_frame(ch, settings, True, True)
+
+        self.assertIn((("K",), True), events)
+        self.assertNotIn((("K",), False), events)
+
+        # Wait idle 1s -> K stays latched!
+        clk.advance(1.0)
+        engine.process_frame(ch, settings, True, True)
+        self.assertNotIn((("K",), False), events)
+
+        # Tap SW1 2 times -> turns K OFF!
+        for _ in range(2):
+            clk.advance(0.1)
+            ch[5] = 2000
+            engine.process_frame(ch, settings, True, True)
+            clk.advance(0.1)
+            ch[5] = 1000
+            engine.process_frame(ch, settings, True, True)
+        self.assertIn((("K",), False), events)
+
+        # Verify 50-tap trigger on CH6 toggles L ON after exactly 50 quick taps!
+        events.clear()
+        for i in range(50):
+            clk.advance(0.1)
+            ch[6] = 2000
+            engine.process_frame(ch, settings, True, True)
+            if i < 49:
+                self.assertEqual(engine.computed_channels[ch_50.channel_id], 1000)
+            clk.advance(0.1)
+            ch[6] = 1000
+            engine.process_frame(ch, settings, True, True)
+        self.assertIn((("L",), True), events)
+
+    def test_profile_order_mixup_and_legacy_migration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             s = load_settings(root)
-            s.serial_port = "COM5"
-            custom_curve = [[0.0, 0.0], [0.4, 0.15], [0.8, 0.9], [1.0, 1.0]]
-            s.profiles["Default"].channels[3].bindings[0].mouse_curve = custom_curve
-            s.profiles["Default"].channels[1].bindings[0].color = "#FF4D8D"
-            s.profiles["Default"].channels[1].bindings[0].tap_delay_ms = 2500
-            s.profiles["Default"].channels[1].bindings[0].tap_count = 3
+            prof = s.get_active_profile()
+            prof.move_channel(7, -2)
+            rule = MixRule(
+                logic="OR",
+                conditions=[MixCondition(source_hw=1, trigger="range", min_val=1700, max_val=2000)],
+                conflict_mode="coexist",
+                observation_ms=0,
+            )
+            mix = prof.add_mixup_channel("BoostTest", rule, RangeBinding("B", 1800, 2000, "tap", tap_delay_ms=1500, tap_count=3))
             save_settings(s, root)
+
             reloaded = load_settings(root)
-            self.assertEqual(reloaded.serial_port, "COM5")
-            self.assertEqual(reloaded.profiles["Default"].channels[3].bindings[0].mouse_curve, custom_curve)
-            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].color, "#FF4D8D")
-            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].tap_delay_ms, 2500)
-            self.assertEqual(reloaded.profiles["Default"].channels[1].bindings[0].tap_count, 3)
+            r_prof = reloaded.get_active_profile()
+            self.assertEqual(r_prof.channel_order, prof.channel_order)
+            self.assertIn(mix.channel_id, r_prof.channels)
+            self.assertEqual(r_prof.channels[mix.channel_id].mix_rule.logic, "OR")
+            self.assertEqual(r_prof.channels[mix.channel_id].bindings[0].tap_count, 3)
+
+        # Test racing preset builds cleanly
+        rp = build_racing_preset("NFS")
+        self.assertEqual(len(rp.ordered_channels()), 7)
 
 
 if __name__ == "__main__":

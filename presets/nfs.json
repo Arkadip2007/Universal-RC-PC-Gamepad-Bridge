@@ -1,0 +1,272 @@
+{
+  "name": "nfs",
+  "description": "",
+  "channel_order": [
+    1,
+    3,
+    4
+  ],
+  "channels": {
+    "1": {
+      "channel_id": 1,
+      "name": "Throttle (Left Y)",
+      "short_desc": "Left Stick Up / Down (T)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 1,
+      "accent_color": "#38BDF8",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Up",
+          "min_val": 1540,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#00FF02",
+          "enabled": true,
+          "id": "c4405acd"
+        },
+        {
+          "key": "Down",
+          "min_val": 1000,
+          "max_val": 1460,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#FF0000",
+          "enabled": true,
+          "id": "b66bd81c"
+        }
+      ],
+      "mix_rule": null
+    },
+    "3": {
+      "channel_id": 3,
+      "name": "Pitch (Right Y)",
+      "short_desc": "Right Stick Up / Down (P)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 3,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "X",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#A6F838",
+          "enabled": true,
+          "id": "107a9134"
+        },
+        {
+          "key": "Q",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#E09200",
+          "enabled": true,
+          "id": "c8c840ae"
+        }
+      ],
+      "mix_rule": null
+    },
+    "4": {
+      "channel_id": 4,
+      "name": "Roll (Right X)",
+      "short_desc": "Right Stick Left / Right (R)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 4,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Right",
+          "min_val": 1580,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#6500FF",
+          "enabled": true,
+          "id": "dc4bc783"
+        },
+        {
+          "key": "Left",
+          "min_val": 1000,
+          "max_val": 1420,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#E900FF",
+          "enabled": true,
+          "id": "a86ca286"
+        }
+      ],
+      "mix_rule": null
+    }
+  }
+}

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QKeySequence, QPainter, QPalette, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -44,12 +44,12 @@ from app.input_win32 import (
 )
 from app.mapper import MappingEngine
 from app.models import (
-    CHANNEL_SPECS,
     PALETTE_COLORS,
     RC_CENTER,
     RC_MAX,
     RC_MIN,
     AppSettings,
+    ChannelConfig,
     Profile,
     RangeBinding,
     build_default_profile,
@@ -68,18 +68,31 @@ from app.serial_reader import (
     list_serial_ports,
 )
 from app.widgets.animated_button import AnimatedPillButton
+from app.widgets.channel_builder import CreateChannelDialog, EditMixRuleDialog
 from app.widgets.color_picker import ColorPickerDialog
 from app.widgets.curve_editor import MouseCurveDialog
+from app.widgets.drawer import SlidingEditorDrawer
 from app.widgets.gimbal_view import MonitorCalibrationTab
 from app.widgets.key_capture import KeyCaptureDialog
 from app.widgets.range_bar import ChannelCard
 
 MIDNIGHT_BLUE_STYLESHEET = """
-QMainWindow, QWidget {
+QMainWindow, QDialog, QWidget#CentralRoot, QWidget#ScrollPage {
     background-color: #060B18;
+    color: #E0F2FE;
+}
+QWidget {
     color: #E0F2FE;
     font-family: "Segoe UI", sans-serif;
     font-size: 12px;
+}
+QLabel, QCheckBox {
+    background-color: transparent;
+    border: none;
+}
+QStackedWidget {
+    background: transparent;
+    border: none;
 }
 QPushButton {
     background-color: #0F1B35;
@@ -100,25 +113,78 @@ QComboBox, QSpinBox, QLineEdit {
     border-radius: 8px;
     padding: 4px 8px;
 }
+QComboBox {
+    padding-right: 26px;
+}
+QComboBox::drop-down {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    background-color: #0F1B35;
+    border: 1px solid #1E3A5F;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+QComboBox::drop-down:hover {
+    background-color: #1D4ED8;
+    border-color: #38BDF8;
+}
+QComboBox:hover, QComboBox:focus, QSpinBox:hover, QSpinBox:focus, QLineEdit:focus {
+    border-color: #38BDF8;
+}
+QComboBox:focus::drop-down, QComboBox:hover::drop-down {
+    border-color: #38BDF8;
+}
+QComboBox QAbstractItemView {
+    background-color: #0A1224;
+    color: #F0F9FF;
+    border: 1px solid #38BDF8;
+    border-radius: 8px;
+    padding: 4px;
+    selection-background-color: #0284C7;
+    selection-color: #FFFFFF;
+    outline: 0;
+}
 QSpinBox {
-    padding-right: 18px;
+    padding-right: 20px;
 }
 QSpinBox::up-button, QSpinBox::down-button {
+    subcontrol-origin: border;
     background-color: #0F1B35;
-    border-left: 1px solid #1E3A5F;
-    width: 16px;
+    border: 1px solid #1E3A5F;
+    width: 17px;
 }
 QSpinBox::up-button {
-    border-top-right-radius: 7px;
+    subcontrol-position: top right;
+    border-top-right-radius: 8px;
+    border-bottom: none;
 }
 QSpinBox::down-button {
-    border-bottom-right-radius: 7px;
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 8px;
+    border-top: none;
 }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover {
     background-color: #1D4ED8;
-}
-QComboBox:focus, QSpinBox:focus, QLineEdit:focus {
     border-color: #38BDF8;
+}
+QSpinBox:focus::up-button, QSpinBox:focus::down-button, QSpinBox:hover::up-button, QSpinBox:hover::down-button {
+    border-color: #38BDF8;
+}
+QMenu {
+    background-color: #0A1224;
+    color: #E0F2FE;
+    border: 1px solid #38BDF8;
+    border-radius: 8px;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 5px 18px 5px 10px;
+    border-radius: 5px;
+}
+QMenu::item:selected {
+    background-color: #0284C7;
+    color: #FFFFFF;
 }
 QCheckBox::indicator {
     width: 16px;
@@ -194,6 +260,7 @@ class MainWindow(QMainWindow):
         self._prev_hotkey_down: bool = False
         self._selected_channel_id: int | None = None
         self._selected_binding_id: str | None = None
+        self._selected_channel_card_id: int | None = None
         self._current_filter: str = "all"
         self._quitting: bool = False
         self._shutdown_done: bool = False
@@ -203,11 +270,19 @@ class MainWindow(QMainWindow):
         self._cards: dict[int, ChannelCard] = {}
         self._nav_btns: list[AnimatedPillButton] = []
 
+        self._engine_lock = threading.RLock()
+        self._worker_stop = threading.Event()
+        self._latest_snap = ReceiverSnapshot()
+        self._latest_active_ids: set[str] = set()
+        self._latest_computed: dict[int, int] = {}
+        self._latest_suppressed: set[int] = set()
+        self._last_ui_output_enabled: bool = self.output_enabled
+
         self._build_ui()
         self._build_tray()
         self._sync_profile_dropdown()
         self._refresh_serial_ports(select_saved=True)
-        self._refresh_all_cards()
+        self._rebuild_channel_cards()
         self._update_save_button_state()
         self._switch_page(0)
 
@@ -217,12 +292,6 @@ class MainWindow(QMainWindow):
         self._saved_flash_timer.setSingleShot(True)
         self._saved_flash_timer.setInterval(1600)
         self._saved_flash_timer.timeout.connect(self._update_save_button_state)
-
-        self._engine_lock = threading.RLock()
-        self._worker_stop = threading.Event()
-        self._latest_snap = ReceiverSnapshot()
-        self._latest_active_ids: set[str] = set()
-        self._last_ui_output_enabled: bool = self.output_enabled
 
         self._worker_thread = threading.Thread(
             target=self._engine_worker, name="MapperEngine", daemon=True
@@ -242,30 +311,35 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _ensure_spin_arrow_qss() -> str:
-        """Render crisp Sky-Blue spinbox chevron PNGs into temp dir for readable QSpinBox arrows."""
-        tdir = Path(tempfile.gettempdir()) / "rc_bridge_v71_assets"
+        """Render crisp Sky-Blue chevron PNGs into temp dir for readable QSpinBox & QComboBox arrows."""
+        tdir = Path(tempfile.gettempdir()) / "rc_bridge_v72_assets"
         tdir.mkdir(parents=True, exist_ok=True)
         up_path = tdir / "spin_up.png"
         dn_path = tdir / "spin_dn.png"
-        for target, up in ((up_path, True), (dn_path, False)):
-            pm = QPixmap(10, 10)
+        combo_path = tdir / "combo_dn.png"
+        for target, up, sz in ((up_path, True, 10), (dn_path, False, 10), (combo_path, False, 12)):
+            pm = QPixmap(sz, sz)
             pm.fill(Qt.GlobalColor.transparent)
             p = QPainter(pm)
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            p.setPen(QPen(QColor("#7DD3FC"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+            p.setPen(QPen(QColor("#7DD3FC"), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
             if up:
                 p.drawPolyline([QPointF(2.2, 6.5), QPointF(5.0, 3.2), QPointF(7.8, 6.5)])
+            elif sz == 12:
+                p.drawPolyline([QPointF(2.5, 4.2), QPointF(6.0, 7.8), QPointF(9.5, 4.2)])
             else:
                 p.drawPolyline([QPointF(2.2, 3.5), QPointF(5.0, 6.8), QPointF(7.8, 3.5)])
             p.end()
             pm.save(str(target), "PNG")
         return (
             f"\nQSpinBox::up-arrow {{ image: url({up_path.as_posix()}); width: 9px; height: 9px; }}"
-            f"\nQSpinBox::down-arrow {{ image: url({dn_path.as_posix()}); width: 9px; height: 9px; }}\n"
+            f"\nQSpinBox::down-arrow {{ image: url({dn_path.as_posix()}); width: 9px; height: 9px; }}"
+            f"\nQComboBox::down-arrow {{ image: url({combo_path.as_posix()}); width: 11px; height: 11px; }}\n"
         )
 
     def _build_ui(self) -> None:
         central = QWidget()
+        central.setObjectName("CentralRoot")
         self.setCentralWidget(central)
         outer = QHBoxLayout(central)
         outer.setContentsMargins(10, 10, 12, 10)
@@ -424,11 +498,12 @@ class MainWindow(QMainWindow):
         right_col = QVBoxLayout()
         right_col.setSpacing(10)
 
-        ribbon = QFrame()
-        ribbon.setStyleSheet(
+        self.ribbon = QFrame()
+        self.ribbon.setStyleSheet(
             "QFrame { background-color: #0A1224; border: 1px solid #1B2D4F; border-radius: 12px; }"
         )
-        rb = QHBoxLayout(ribbon)
+        self.ribbon.installEventFilter(self)
+        rb = QHBoxLayout(self.ribbon)
         rb.setContentsMargins(14, 8, 14, 8)
         rb.setSpacing(10)
 
@@ -469,7 +544,7 @@ class MainWindow(QMainWindow):
         rb.addWidget(self.save_btn)
         rb.addWidget(prof_menu_btn)
 
-        right_col.addWidget(ribbon)
+        right_col.addWidget(self.ribbon)
 
         self.stack = QStackedWidget()
         self.stack.addWidget(self._build_mapper_page())
@@ -487,7 +562,7 @@ class MainWindow(QMainWindow):
     def _switch_page(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
         titles = (
-            "Channel Range Mapper (CH-1 – CH-7)",
+            "Flexible Channel Mapper & Mix-Up Studio",
             "Dual Gimbals & Calibration",
             "Engine Settings & Key Test",
         )
@@ -510,174 +585,81 @@ class MainWindow(QMainWindow):
         self._filter_btns: dict[str, AnimatedPillButton] = {}
         for key, text in (
             ("all", "All (7)"),
-            ("sticks", "Sticks (1–4)"),
-            ("switches", "Switches (5–7)"),
-            ("mapped", "Mapped"),
+            ("analog", "Analog (4)"),
+            ("aux", "Aux (2)"),
+            ("mixup", "Mix-Up (1)"),
         ):
             btn = AnimatedPillButton(text, variant="secondary", radius=8.0, shimmer_on_hover=False)
             btn.setCheckable(True)
             btn.setChecked(key == "all")
             btn.setFixedHeight(28)
-            btn.setMinimumWidth(82)
+            btn.setMinimumWidth(88)
             btn.clicked.connect(lambda _c=False, k=key: self._set_filter(k))
             self._filter_btns[key] = btn
             bar.addWidget(btn)
         self._update_filter_styles()
 
         bar.addStretch(1)
-        tip = QLabel("Drag edges to resize • Slide body • Double-click to rebind • Click Curve Graph for Mouse Speed")
+        tip = QLabel("Click Pill or Channel to edit • Click empty space to hide drawer")
         tip.setStyleSheet("color: #64748B; font-size: 11px;")
         bar.addWidget(tip)
 
-        collapse_all_btn = AnimatedPillButton("Fold Empty", variant="secondary", radius=7.0, shimmer_on_hover=False)
-        collapse_all_btn.setFixedSize(84, 28)
-        collapse_all_btn.clicked.connect(self._collapse_unmapped)
-        expand_all_btn = AnimatedPillButton("Expand All", variant="secondary", radius=7.0, shimmer_on_hover=False)
-        expand_all_btn.setFixedSize(84, 28)
-        expand_all_btn.clicked.connect(self._expand_all)
-        bar.addWidget(collapse_all_btn)
-        bar.addWidget(expand_all_btn)
+        self.create_ch_btn = AnimatedPillButton("+ Create Channel", variant="cyan", radius=8.0)
+        self.create_ch_btn.setFixedSize(136, 28)
+        self.create_ch_btn.setToolTip("Add unused physical hardware channel or create a Programmable Mix-Up")
+        self.create_ch_btn.clicked.connect(self._on_create_channel_clicked)
+        bar.addWidget(self.create_ch_btn)
         layout.addLayout(bar)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        container = QWidget()
-        cards_layout = QVBoxLayout(container)
-        cards_layout.setContentsMargins(0, 2, 4, 2)
-        cards_layout.setSpacing(8)
+        self.cards_scroll = QScrollArea()
+        self.cards_scroll.setWidgetResizable(True)
+        self.cards_scroll.viewport().installEventFilter(self)
 
-        for spec in CHANNEL_SPECS:
-            card = ChannelCard(spec)
-            card.addRequested.connect(self._on_add_binding)
-            card.removeRequested.connect(self._on_remove_selected_from_channel)
-            card.enabledToggled.connect(self._on_channel_enabled_toggled)
-            card.canvas.bindingSelected.connect(self._on_binding_selected)
-            card.canvas.bindingChanged.connect(self._on_binding_changed)
-            card.canvas.bindingDoubleClicked.connect(self._on_binding_rebind)
-            card.canvas.bindingDeleteRequested.connect(self._on_delete_binding)
-            card.canvas.bindingDuplicateRequested.connect(self._on_duplicate_binding)
-            card.canvas.bindingCurveRequested.connect(self._open_curve_editor)
-            self._cards[spec.channel_id] = card
-            cards_layout.addWidget(card)
+        self._cards_container = QWidget()
+        self._cards_container.installEventFilter(self)
+        self._cards_layout = QVBoxLayout(self._cards_container)
+        self._cards_layout.setContentsMargins(0, 2, 4, 2)
+        self._cards_layout.setSpacing(8)
+        self._cards_layout.addStretch(1)
 
-        cards_layout.addStretch(1)
-        scroll.setWidget(container)
-        layout.addWidget(scroll, 1)
-
-        # Bottom Selected-Binding Inspector Bar (with Animated Curve Graph Popup Trigger!)
-        self.inspector = QFrame()
-        self.inspector.setStyleSheet(
-            "QFrame { background-color: #0A1224; border: 1px solid #1B2D4F; border-radius: 12px; }"
+        self.empty_channels_lbl = QLabel(
+            "No channels configured — click '+ Create Channel' above to add hardware inputs or Mix-Up channels."
         )
-        insp = QHBoxLayout(self.inspector)
-        insp.setContentsMargins(12, 8, 12, 8)
-        insp.setSpacing(7)
+        self.empty_channels_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_channels_lbl.setStyleSheet("color: #64748B; font-size: 13px; padding: 36px;")
+        self.empty_channels_lbl.setVisible(False)
+        self._cards_layout.insertWidget(0, self.empty_channels_lbl)
 
-        self.insp_title = QLabel("Select a pill to edit")
-        self.insp_title.setStyleSheet("color: #7DD3FC; font-weight: 700; border: none;")
-        insp.addWidget(self.insp_title)
+        self.cards_scroll.setWidget(self._cards_container)
+        layout.addWidget(self.cards_scroll, 1)
 
-        self.insp_key_btn = AnimatedPillButton("Key", variant="active", radius=7.0)
-        self.insp_key_btn.setFixedHeight(28)
-        self.insp_key_btn.setMinimumWidth(104)
-        self.insp_key_btn.clicked.connect(self._rebind_current_selected)
+        # Animated Slide-Up Contextual Drawer (Hidden when nothing selected!)
+        self.drawer = SlidingEditorDrawer(self)
+        self.drawer.closedRequested.connect(self._dismiss_drawer)
 
-        self.insp_mode_combo = QComboBox()
-        self.insp_mode_combo.addItem("Hold", "hold")
-        self.insp_mode_combo.addItem("Tap", "tap")
-        self.insp_mode_combo.setMinimumWidth(68)
-        self.insp_mode_combo.currentIndexChanged.connect(self._on_insp_edited)
+        # Connect Pill Editor controls
+        self.drawer.insp_key_btn.clicked.connect(self._rebind_current_selected)
+        self.drawer.insp_mode_combo.currentIndexChanged.connect(self._on_insp_edited)
+        self.drawer.insp_tap_delay_spin.valueChanged.connect(self._on_insp_edited)
+        self.drawer.insp_tap_count_spin.valueChanged.connect(self._on_insp_edited)
+        self.drawer.insp_speed_spin.valueChanged.connect(self._on_insp_edited)
+        self.drawer.insp_curve_btn.clicked.connect(self._open_curve_for_selected)
+        self.drawer.insp_prop_chk.toggled.connect(self._on_insp_edited)
+        self.drawer.insp_min_spin.valueChanged.connect(self._on_insp_edited)
+        self.drawer.insp_max_spin.valueChanged.connect(self._on_insp_edited)
+        self.drawer.insp_color_btn.clicked.connect(self._open_color_picker_for_selected)
+        self.drawer.insp_enabled_chk.toggled.connect(self._on_insp_edited)
+        self.drawer.insp_del_btn.clicked.connect(self._delete_current_selected)
 
-        self.insp_tap_delay_spin = QSpinBox()
-        self.insp_tap_delay_spin.setRange(15, 600000)
-        self.insp_tap_delay_spin.setSingleStep(50)
-        self.insp_tap_delay_spin.setPrefix("Delay ")
-        self.insp_tap_delay_spin.setSuffix(" ms")
-        self.insp_tap_delay_spin.setValue(1000)
-        self.insp_tap_delay_spin.setMinimumWidth(112)
-        self.insp_tap_delay_spin.setToolTip("Interval between repeated taps in ms (1000 ms = 1 sec)")
-        self.insp_tap_delay_spin.setVisible(False)
-        self.insp_tap_delay_spin.valueChanged.connect(self._on_insp_edited)
+        # Connect Channel Settings Drawer controls
+        self.drawer.ch_name_edit.textEdited.connect(self._on_channel_name_edited)
+        self.drawer.ch_enabled_chk.toggled.connect(self._on_channel_drawer_enabled_toggled)
+        self.drawer.ch_up_btn.clicked.connect(lambda: self._move_selected_channel(-1))
+        self.drawer.ch_down_btn.clicked.connect(lambda: self._move_selected_channel(1))
+        self.drawer.ch_edit_mix_btn.clicked.connect(self._open_mixup_rules_for_selected)
+        self.drawer.ch_del_btn.clicked.connect(self._delete_selected_channel)
 
-        self.insp_tap_count_spin = QSpinBox()
-        self.insp_tap_count_spin.setRange(0, 9999)
-        self.insp_tap_count_spin.setSpecialValueText("∞ Loop")
-        self.insp_tap_count_spin.setSuffix("x Taps")
-        self.insp_tap_count_spin.setValue(0)
-        self.insp_tap_count_spin.setMinimumWidth(92)
-        self.insp_tap_count_spin.setToolTip(
-            "Tap count per entry: ∞ Loop (continuous repeat while active) or exact 1..9999 taps"
-        )
-        self.insp_tap_count_spin.setVisible(False)
-        self.insp_tap_count_spin.valueChanged.connect(self._on_insp_edited)
-
-        self.insp_speed_spin = QSpinBox()
-        self.insp_speed_spin.setRange(1, 60)
-        self.insp_speed_spin.setPrefix("Max ")
-        self.insp_speed_spin.setMinimumWidth(78)
-        self.insp_speed_spin.setVisible(False)
-        self.insp_speed_spin.valueChanged.connect(self._on_insp_edited)
-
-        self.insp_curve_btn = AnimatedPillButton("∿ Curve Graph", variant="cyan", radius=8.0)
-        self.insp_curve_btn.setFixedSize(112, 29)
-        self.insp_curve_btn.setToolTip("Open interactive Mouse Speed Curve Graph popup")
-        self.insp_curve_btn.setVisible(False)
-        self.insp_curve_btn.clicked.connect(self._open_curve_for_selected)
-
-        self.insp_prop_chk = QCheckBox("Curve")
-        self.insp_prop_chk.setStyleSheet("border: none;")
-        self.insp_prop_chk.setToolTip("Use curve-scaled mouse speed (uncheck for constant speed)")
-        self.insp_prop_chk.setVisible(False)
-        self.insp_prop_chk.toggled.connect(self._on_insp_edited)
-
-        self.insp_min_spin = QSpinBox()
-        self.insp_min_spin.setRange(RC_MIN, RC_MAX - 10)
-        self.insp_min_spin.setSingleStep(10)
-        self.insp_min_spin.setPrefix("Min ")
-        self.insp_min_spin.setMinimumWidth(76)
-        self.insp_min_spin.valueChanged.connect(self._on_insp_edited)
-
-        self.insp_max_spin = QSpinBox()
-        self.insp_max_spin.setRange(RC_MIN + 10, RC_MAX)
-        self.insp_max_spin.setSingleStep(10)
-        self.insp_max_spin.setPrefix("Max ")
-        self.insp_max_spin.setMinimumWidth(76)
-        self.insp_max_spin.valueChanged.connect(self._on_insp_edited)
-
-        self.insp_color_btn = AnimatedPillButton("Color", variant="secondary", radius=7.0, shimmer_on_hover=False)
-        self.insp_color_btn.setFixedSize(82, 28)
-        self.insp_color_btn.set_swatch_color("#38BDF8")
-        self.insp_color_btn.setToolTip("Choose any custom color from RGB/HSV Color Picker")
-        self.insp_color_btn.clicked.connect(self._open_color_picker_for_selected)
-
-        self.insp_enabled_chk = QCheckBox("On")
-        self.insp_enabled_chk.setStyleSheet("border: none;")
-        self.insp_enabled_chk.toggled.connect(self._on_insp_edited)
-
-        self.insp_del_btn = AnimatedPillButton("Del", variant="danger", radius=7.0, shimmer_on_hover=False)
-        self.insp_del_btn.setFixedSize(48, 28)
-        self.insp_del_btn.clicked.connect(self._delete_current_selected)
-
-        self._insp_controls = [
-            self.insp_key_btn,
-            self.insp_mode_combo,
-            self.insp_tap_delay_spin,
-            self.insp_tap_count_spin,
-            self.insp_speed_spin,
-            self.insp_curve_btn,
-            self.insp_prop_chk,
-            self.insp_min_spin,
-            self.insp_max_spin,
-            self.insp_color_btn,
-            self.insp_enabled_chk,
-            self.insp_del_btn,
-        ]
-        insp.addStretch(1)
-        for w in self._insp_controls:
-            insp.addWidget(w)
-
-        layout.addWidget(self.inspector)
-        self._sync_inspector()
+        layout.addWidget(self.drawer)
         return page
 
     def _build_settings_page(self) -> QWidget:
@@ -964,6 +946,10 @@ class MainWindow(QMainWindow):
         QApplication.quit()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape and self.drawer.mode != "closed":
+            self._dismiss_drawer()
+            event.accept()
+            return
         if event.key() == Qt.Key.Key_Delete and self._selected_channel_id and self._selected_binding_id:
             focus = QApplication.focusWidget()
             if not isinstance(focus, (QLineEdit, QSpinBox)):
@@ -971,6 +957,16 @@ class MainWindow(QMainWindow):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and hasattr(self, "drawer")
+            and self.drawer.mode != "closed"
+        ):
+            if obj in (self.cards_scroll.viewport(), self._cards_container, self.ribbon):
+                self._dismiss_drawer()
+        return super().eventFilter(obj, event)
 
     def _mark_dirty(self) -> None:
         self._dirty = True
@@ -1044,6 +1040,8 @@ class MainWindow(QMainWindow):
                     )
                     self._latest_snap = snap
                     self._latest_active_ids = active_ids
+                    self._latest_computed = dict(self.engine.computed_channels)
+                    self._latest_suppressed = set(self.engine.suppressed_hardware_ids)
                     hz = max(30, self.settings.poll_hz)
             except Exception:
                 pass
@@ -1051,10 +1049,33 @@ class MainWindow(QMainWindow):
             elapsed = time.monotonic() - t0
             self._worker_stop.wait(max(0.002, (1.0 / hz) - elapsed))
 
+    def _live_value_for_channel(
+        self,
+        ch_cfg: ChannelConfig,
+        computed: dict[int, int],
+        snap: ReceiverSnapshot,
+    ) -> int:
+        if ch_cfg.source_kind == "hardware" and ch_cfg.hardware_channel is not None:
+            default_v = RC_CENTER if ch_cfg.kind == "stick_center" else RC_MIN
+            return snap.channels.get(ch_cfg.hardware_channel, default_v)
+        default_v = RC_CENTER if (ch_cfg.mix_rule and ch_cfg.mix_rule.analog_source_hw) else RC_MIN
+        if snap.receiving_packets:
+            return computed.get(ch_cfg.channel_id, default_v)
+        return default_v
+
+    def _is_channel_suppressed(self, ch_cfg: ChannelConfig, suppressed_hw: set[int]) -> bool:
+        return (
+            ch_cfg.source_kind == "hardware"
+            and ch_cfg.hardware_channel is not None
+            and ch_cfg.hardware_channel in suppressed_hw
+        )
+
     def _on_tick(self) -> None:
         with self._engine_lock:
             snap = self._latest_snap
             active_ids = set(self._latest_active_ids)
+            computed = dict(self._latest_computed)
+            suppressed_hw = set(self._latest_suppressed)
             out_enabled = self.output_enabled
 
         self.last_snapshot = snap
@@ -1119,16 +1140,13 @@ class MainWindow(QMainWindow):
             self.monitor_tab.append_log_lines(logs)
 
         profile = self.settings.get_active_profile()
-        for spec in CHANNEL_SPECS:
-            cid = spec.channel_id
-            card = self._cards[cid]
-            if card.isVisible():
-                card.sync_live(
-                    profile.channels[cid],
-                    snap.channels.get(cid, RC_CENTER if spec.kind == "stick_center" else RC_MIN),
-                    active_ids,
-                    self._selected_binding_id,
-                )
+        for ch_cfg in profile.ordered_channels():
+            cid = ch_cfg.channel_id
+            card = self._cards.get(cid)
+            if card is not None and card.isVisible():
+                val = self._live_value_for_channel(ch_cfg, computed, snap)
+                supp = self._is_channel_suppressed(ch_cfg, suppressed_hw)
+                card.sync_live(ch_cfg, val, active_ids, self._selected_binding_id, suppressed=supp)
 
         if self.stack.currentIndex() == 1:
             self.monitor_tab.update_snapshot(snap)
@@ -1151,10 +1169,8 @@ class MainWindow(QMainWindow):
         with self._engine_lock:
             self.engine.release_all()
             self.settings.active_profile = name
-        self._selected_channel_id = None
-        self._selected_binding_id = None
-        self._refresh_all_cards()
-        self._sync_inspector()
+        self._dismiss_drawer(animate=False)
+        self._rebuild_channel_cards()
         save_global_settings(self.settings)
 
     def _new_profile(self) -> None:
@@ -1167,7 +1183,7 @@ class MainWindow(QMainWindow):
         if name in self.settings.profiles:
             QMessageBox.warning(self, "Duplicate Name", "A profile with this name already exists.")
             return
-        self._activate_created_profile(Profile(name=name).ensure_all_channels())
+        self._activate_created_profile(Profile(name=name).ensure_normalized())
 
     def _new_preset_profile(self, preset_type: str) -> None:
         if not self._confirm_save_if_dirty():
@@ -1190,10 +1206,8 @@ class MainWindow(QMainWindow):
         save_global_settings(self.settings)
         self._dirty = False
         self._sync_profile_dropdown()
-        self._selected_channel_id = None
-        self._selected_binding_id = None
-        self._refresh_all_cards()
-        self._sync_inspector()
+        self._dismiss_drawer(animate=False)
+        self._rebuild_channel_cards()
         self._update_save_button_state()
 
     def _duplicate_profile(self) -> None:
@@ -1241,10 +1255,8 @@ class MainWindow(QMainWindow):
         self.settings.active_profile = next(iter(self.settings.profiles))
         self._dirty = False
         self._sync_profile_dropdown()
-        self._selected_channel_id = None
-        self._selected_binding_id = None
-        self._refresh_all_cards()
-        self._sync_inspector()
+        self._dismiss_drawer(animate=False)
+        self._rebuild_channel_cards()
         self._update_save_button_state()
         save_global_settings(self.settings)
 
@@ -1280,7 +1292,18 @@ class MainWindow(QMainWindow):
         pdir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(pdir)))
 
-    # --- Filtering & Collapse ---
+    # --- Filtering & Dynamic Cards ---
+    def _update_filter_counts(self) -> None:
+        channels = self.settings.get_active_profile().ordered_channels()
+        n_all = len(channels)
+        n_ana = sum(1 for c in channels if c.source_kind == "hardware" and (c.hardware_channel or 0) <= 4)
+        n_aux = sum(1 for c in channels if c.source_kind == "hardware" and (c.hardware_channel or 0) >= 5)
+        n_mix = sum(1 for c in channels if c.source_kind == "mixup")
+        self._filter_btns["all"].setText(f"All ({n_all})")
+        self._filter_btns["analog"].setText(f"Analog ({n_ana})")
+        self._filter_btns["aux"].setText(f"Aux ({n_aux})")
+        self._filter_btns["mixup"].setText(f"Mix-Up ({n_mix})")
+
     def _set_filter(self, filter_key: str) -> None:
         self._current_filter = filter_key
         self._update_filter_styles()
@@ -1296,71 +1319,145 @@ class MainWindow(QMainWindow):
 
     def _apply_channel_filter(self) -> None:
         profile = self.settings.get_active_profile()
-        for spec in CHANNEL_SPECS:
-            cid = spec.channel_id
-            card = self._cards[cid]
+        self.empty_channels_lbl.setVisible(len(profile.channels) == 0)
+        for ch_cfg in profile.ordered_channels():
+            cid = ch_cfg.channel_id
+            card = self._cards.get(cid)
+            if card is None:
+                continue
             if self._current_filter == "all":
                 vis = True
-            elif self._current_filter == "sticks":
-                vis = cid <= 4
-            elif self._current_filter == "switches":
-                vis = cid >= 5
+            elif self._current_filter == "analog":
+                vis = ch_cfg.source_kind == "hardware" and (ch_cfg.hardware_channel or 0) <= 4
+            elif self._current_filter == "aux":
+                vis = ch_cfg.source_kind == "hardware" and (ch_cfg.hardware_channel or 0) >= 5
             else:
-                vis = len(profile.channels[cid].bindings) > 0
+                vis = ch_cfg.source_kind == "mixup"
             card.setVisible(vis)
 
-    def _collapse_unmapped(self) -> None:
-        profile = self.settings.get_active_profile()
-        for cid, card in self._cards.items():
-            card.set_collapsed(len(profile.channels[cid].bindings) == 0)
-
-    def _expand_all(self) -> None:
+    def _rebuild_channel_cards(self) -> None:
+        collapsed_states = {cid: card._collapsed for cid, card in self._cards.items()}
         for card in self._cards.values():
-            card.set_collapsed(False)
+            self._cards_layout.removeWidget(card)
+            card.deleteLater()
+        self._cards.clear()
+
+        profile = self.settings.get_active_profile()
+        for ch_cfg in profile.ordered_channels():
+            cid = ch_cfg.channel_id
+            card = ChannelCard(ch_cfg)
+            if collapsed_states.get(cid, False):
+                card.set_collapsed(True)
+            card.addRequested.connect(self._on_add_binding)
+            card.removeRequested.connect(self._on_remove_selected_from_channel)
+            card.enabledToggled.connect(self._on_channel_enabled_toggled)
+            card.channelSelected.connect(self._on_channel_card_selected)
+            card.moveRequested.connect(self._move_channel)
+            card.deleteChannelRequested.connect(self._delete_channel_by_id)
+            card.canvas.bindingSelected.connect(self._on_binding_selected)
+            card.canvas.bindingChanged.connect(self._on_binding_changed)
+            card.canvas.bindingDoubleClicked.connect(self._on_binding_rebind)
+            card.canvas.bindingDeleteRequested.connect(self._on_delete_binding)
+            card.canvas.bindingDuplicateRequested.connect(self._on_duplicate_binding)
+            card.canvas.bindingCurveRequested.connect(self._open_curve_editor)
+            card.canvas.emptyClicked.connect(lambda _cid: self._dismiss_drawer())
+            self._cards[cid] = card
+            self._cards_layout.insertWidget(self._cards_layout.count() - 1, card)
+
+        self._update_filter_counts()
+        self._refresh_all_cards()
 
     # --- Channel & Binding Edits ---
     def _refresh_all_cards(self) -> None:
         profile = self.settings.get_active_profile()
-        for spec in CHANNEL_SPECS:
-            cid = spec.channel_id
-            default_val = RC_CENTER if spec.kind == "stick_center" else RC_MIN
-            self._cards[cid].sync_data(
-                profile.channels[cid],
-                self.last_snapshot.channels.get(cid, default_val),
+        with self._engine_lock:
+            computed = dict(self._latest_computed)
+            suppressed_hw = set(self._latest_suppressed)
+        for ch_cfg in profile.ordered_channels():
+            cid = ch_cfg.channel_id
+            card = self._cards.get(cid)
+            if card is None:
+                continue
+            val = self._live_value_for_channel(ch_cfg, computed, self.last_snapshot)
+            supp = self._is_channel_suppressed(ch_cfg, suppressed_hw)
+            card.sync_data(
+                ch_cfg,
+                val,
                 self._selected_binding_id,
                 self.engine.active_binding_ids,
+                channel_selected=(self._selected_channel_card_id == cid),
+                suppressed=supp,
             )
         self._apply_channel_filter()
 
     def _refresh_card(self, cid: int) -> None:
         profile = self.settings.get_active_profile()
-        spec = CHANNEL_SPECS[cid - 1]
-        default_val = RC_CENTER if spec.kind == "stick_center" else RC_MIN
-        self._cards[cid].sync_data(
-            profile.channels[cid],
-            self.last_snapshot.channels.get(cid, default_val),
+        ch_cfg = profile.channels.get(cid)
+        card = self._cards.get(cid)
+        if ch_cfg is None or card is None:
+            return
+        with self._engine_lock:
+            computed = dict(self._latest_computed)
+            suppressed_hw = set(self._latest_suppressed)
+        val = self._live_value_for_channel(ch_cfg, computed, self.last_snapshot)
+        supp = self._is_channel_suppressed(ch_cfg, suppressed_hw)
+        card.sync_data(
+            ch_cfg,
+            val,
             self._selected_binding_id,
             self.engine.active_binding_ids,
+            channel_selected=(self._selected_channel_card_id == cid),
+            suppressed=supp,
         )
-        if self._current_filter == "mapped":
-            self._apply_channel_filter()
+        if self._current_filter not in ("all", "analog", "aux", "mixup"):
+            self._current_filter = "all"
 
     def _find_binding(self, cid: int | None, bid: str | None) -> RangeBinding | None:
         if cid is None or bid is None:
             return None
         profile = self.settings.get_active_profile()
-        return next((b for b in profile.channels[cid].bindings if b.id == bid), None)
+        ch_cfg = profile.channels.get(cid)
+        if ch_cfg is None:
+            return None
+        return next((b for b in ch_cfg.bindings if b.id == bid), None)
+
+    def _on_create_channel_clicked(self) -> None:
+        profile = self.settings.get_active_profile()
+        dlg = CreateChannelDialog(profile, self)
+        if dlg.exec() == CreateChannelDialog.DialogCode.Accepted and dlg.created_channel is not None:
+            new_cid = dlg.created_channel.channel_id
+            self._rebuild_channel_cards()
+            self._on_channel_card_selected(new_cid)
+            self._mark_dirty()
+
+    def _move_channel(self, cid: int, delta: int) -> None:
+        profile = self.settings.get_active_profile()
+        with self._engine_lock:
+            moved = profile.move_channel(cid, delta)
+        if not moved:
+            return
+        self._rebuild_channel_cards()
+        if self._selected_channel_card_id == cid:
+            self._sync_channel_drawer(open_drawer=False)
+        self._mark_dirty()
+
+    def _move_selected_channel(self, delta: int) -> None:
+        if self._selected_channel_card_id is not None:
+            self._move_channel(self._selected_channel_card_id, delta)
 
     def _on_add_binding(self, cid: int) -> None:
-        spec = CHANNEL_SPECS[cid - 1]
         profile = self.settings.get_active_profile()
-        ch_cfg = profile.channels[cid]
+        ch_cfg = profile.channels.get(cid)
+        if ch_cfg is None:
+            return
+        spec = ch_cfg.to_meta()
 
-        default_val = RC_CENTER if spec.kind == "stick_center" else RC_MIN
-        live_val = self.last_snapshot.channels.get(cid, default_val)
-        if spec.kind == "switch_2pos":
-            lo, hi = (1800, 2000) if live_val >= 1500 else (1000, 1200)
-            mode = "tap"
+        with self._engine_lock:
+            computed = dict(self._latest_computed)
+        live_val = self._live_value_for_channel(ch_cfg, computed, self.last_snapshot)
+        if spec.kind in ("switch_2pos", "mixup"):
+            lo, hi = (1800, 2000) if live_val >= 1500 or spec.kind == "mixup" else (1000, 1200)
+            mode = "tap" if spec.kind == "switch_2pos" else "hold"
         else:
             if live_val <= 1350:
                 lo, hi = 1000, 1420
@@ -1383,11 +1480,12 @@ class MainWindow(QMainWindow):
         with self._engine_lock:
             ch_cfg.bindings.append(new_b)
 
+        self._selected_channel_card_id = None
         self._selected_channel_id = cid
         self._selected_binding_id = new_b.id
         self._cards[cid].set_collapsed(False)
-        self._refresh_card(cid)
-        self._sync_inspector()
+        self._refresh_all_cards()
+        self._sync_pill_drawer(open_drawer=True)
         self._mark_dirty()
 
     def _on_remove_selected_from_channel(self, cid: int) -> None:
@@ -1395,26 +1493,40 @@ class MainWindow(QMainWindow):
             self._on_delete_binding(cid, self._selected_binding_id)
 
     def _on_channel_enabled_toggled(self, cid: int, enabled: bool) -> None:
+        profile = self.settings.get_active_profile()
+        ch_cfg = profile.channels.get(cid)
+        if ch_cfg is None:
+            return
         with self._engine_lock:
-            self.settings.get_active_profile().channels[cid].enabled = enabled
+            ch_cfg.enabled = enabled
+            if not enabled:
+                self.engine.release_all()
         self._refresh_card(cid)
+        if self._selected_channel_card_id == cid:
+            self._sync_channel_drawer(open_drawer=False)
         self._mark_dirty()
 
+    def _on_channel_card_selected(self, cid: int) -> None:
+        self._selected_binding_id = None
+        self._selected_channel_id = None
+        self._selected_channel_card_id = cid
+        self._refresh_all_cards()
+        self._sync_channel_drawer(open_drawer=True)
+
     def _on_binding_selected(self, cid: int, bid: str) -> None:
-        old_cid = self._selected_channel_id
+        self._selected_channel_card_id = None
         self._selected_channel_id = cid
         self._selected_binding_id = bid
-        if old_cid is not None and old_cid != cid:
-            self._refresh_card(old_cid)
-        self._refresh_card(cid)
-        self._sync_inspector()
+        self._refresh_all_cards()
+        self._sync_pill_drawer(open_drawer=True)
 
     def _on_binding_changed(self, cid: int, bid: str) -> None:
+        self._selected_channel_card_id = None
         self._selected_channel_id = cid
         self._selected_binding_id = bid
         with self._engine_lock:
             self.engine.reset_tap_state(bid)
-        self._sync_inspector()
+        self._sync_pill_drawer(open_drawer=True)
         self._mark_dirty()
 
     def _on_binding_rebind(self, cid: int, bid: str) -> None:
@@ -1425,7 +1537,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() == KeyCaptureDialog.DialogCode.Accepted:
             b.key = dlg.selected_key
             self._refresh_card(cid)
-            self._sync_inspector()
+            self._sync_pill_drawer(open_drawer=False)
             self._mark_dirty()
 
     def _open_curve_for_selected(self) -> None:
@@ -1434,19 +1546,23 @@ class MainWindow(QMainWindow):
 
     def _open_curve_editor(self, cid: int, bid: str) -> None:
         b = self._find_binding(cid, bid)
-        if b is None or not is_mouse_move_action(b.key):
+        profile = self.settings.get_active_profile()
+        ch_cfg = profile.channels.get(cid)
+        if b is None or ch_cfg is None or not is_mouse_move_action(b.key):
             return
-        spec = CHANNEL_SPECS[cid - 1]
+        spec = ch_cfg.to_meta()
         dlg = MouseCurveDialog(
             f"{spec.code} {spec.name}",
             b,
-            live_rc_getter=lambda c=cid: self.last_snapshot.channels.get(c, RC_CENTER),
+            live_rc_getter=lambda cfg=ch_cfg: self._live_value_for_channel(
+                cfg, self._latest_computed, self.last_snapshot
+            ),
             parent=self,
         )
 
         def _on_curve_changed() -> None:
             self._refresh_card(cid)
-            self._sync_inspector()
+            self._sync_pill_drawer(open_drawer=False)
             self._mark_dirty()
 
         dlg.curveUpdated.connect(_on_curve_changed)
@@ -1454,9 +1570,9 @@ class MainWindow(QMainWindow):
 
     def _on_duplicate_binding(self, cid: int, bid: str) -> None:
         b = self._find_binding(cid, bid)
-        if b is None:
+        ch_cfg = self.settings.get_active_profile().channels.get(cid)
+        if b is None or ch_cfg is None:
             return
-        ch_cfg = self.settings.get_active_profile().channels[cid]
         color = PALETTE_COLORS[len(ch_cfg.bindings) % len(PALETTE_COLORS)]
         clone = RangeBinding(
             key=b.key,
@@ -1475,80 +1591,90 @@ class MainWindow(QMainWindow):
         )
         with self._engine_lock:
             ch_cfg.bindings.append(clone)
+        self._selected_channel_card_id = None
         self._selected_channel_id = cid
         self._selected_binding_id = clone.id
-        self._refresh_card(cid)
-        self._sync_inspector()
+        self._refresh_all_cards()
+        self._sync_pill_drawer(open_drawer=True)
         self._mark_dirty()
 
     def _on_delete_binding(self, cid: int, bid: str) -> None:
         with self._engine_lock:
-            ch_cfg = self.settings.get_active_profile().channels[cid]
+            ch_cfg = self.settings.get_active_profile().channels.get(cid)
+            if ch_cfg is None:
+                return
             ch_cfg.bindings = [b for b in ch_cfg.bindings if b.id != bid]
             self.engine.release_all()
         if self._selected_binding_id == bid:
             self._selected_binding_id = None
             self._selected_channel_id = None
+            self.drawer.dismiss(animate=True)
         self._refresh_card(cid)
-        self._sync_inspector()
         self._mark_dirty()
 
-    # --- Inspector Bar ---
-    def _sync_inspector(self) -> None:
+    # --- Contextual Slide-Up Drawer (Pill Mode & Channel Settings Mode) ---
+    def _dismiss_drawer(self, animate: bool = True) -> None:
+        had_sel = (
+            self._selected_binding_id is not None
+            or self._selected_channel_card_id is not None
+            or self.drawer.mode != "closed"
+        )
+        self._selected_channel_id = None
+        self._selected_binding_id = None
+        self._selected_channel_card_id = None
+        self.drawer.dismiss(animate=animate)
+        if had_sel:
+            self._refresh_all_cards()
+
+    def _sync_pill_drawer(self, open_drawer: bool = True) -> None:
         b = self._find_binding(self._selected_channel_id, self._selected_binding_id)
-        has_sel = b is not None
-        for w in self._insp_controls:
-            w.setEnabled(has_sel)
-        if b is None:
-            self.insp_title.setText("Select a pill to edit")
-            self.insp_key_btn.setText("Key")
-            self.insp_mode_combo.setVisible(False)
-            self.insp_tap_delay_spin.setVisible(False)
-            self.insp_tap_count_spin.setVisible(False)
-            self.insp_speed_spin.setVisible(False)
-            self.insp_curve_btn.setVisible(False)
-            self.insp_prop_chk.setVisible(False)
-            self.insp_color_btn.set_swatch_color(None)
+        if b is None or self._selected_channel_id is None:
+            self.drawer.dismiss(animate=True)
             return
 
-        spec = CHANNEL_SPECS[self._selected_channel_id - 1]
+        ch_cfg = self.settings.get_active_profile().channels[self._selected_channel_id]
+        spec = ch_cfg.to_meta()
         is_mouse_move = is_mouse_move_action(b.key)
         is_tap = (not is_mouse_move) and (b.mode == "tap")
-        self.insp_title.setText(f"{spec.code}")
-        self.insp_key_btn.setText(f"{b.key}")
-        self.insp_color_btn.set_swatch_color(b.color)
 
-        self.insp_mode_combo.setVisible(not is_mouse_move)
-        self.insp_tap_delay_spin.setVisible(is_tap)
-        self.insp_tap_count_spin.setVisible(is_tap)
-        self.insp_speed_spin.setVisible(is_mouse_move)
-        self.insp_curve_btn.setVisible(is_mouse_move)
-        self.insp_prop_chk.setVisible(is_mouse_move)
+        self.drawer.insp_title.setText(f"{spec.code}")
+        self.drawer.insp_key_btn.setText(f"{b.key}")
+        self.drawer.insp_color_btn.set_swatch_color(b.color)
+
+        self.drawer.insp_mode_combo.setVisible(not is_mouse_move)
+        self.drawer.insp_tap_delay_spin.setVisible(is_tap)
+        self.drawer.insp_tap_count_spin.setVisible(is_tap)
+        self.drawer.insp_speed_spin.setVisible(is_mouse_move)
+        self.drawer.insp_curve_btn.setVisible(is_mouse_move)
+        self.drawer.insp_prop_chk.setVisible(is_mouse_move)
 
         widgets = (
-            self.insp_mode_combo,
-            self.insp_tap_delay_spin,
-            self.insp_tap_count_spin,
-            self.insp_speed_spin,
-            self.insp_prop_chk,
-            self.insp_min_spin,
-            self.insp_max_spin,
-            self.insp_enabled_chk,
+            self.drawer.insp_mode_combo,
+            self.drawer.insp_tap_delay_spin,
+            self.drawer.insp_tap_count_spin,
+            self.drawer.insp_speed_spin,
+            self.drawer.insp_prop_chk,
+            self.drawer.insp_min_spin,
+            self.drawer.insp_max_spin,
+            self.drawer.insp_enabled_chk,
         )
         for w in widgets:
             w.blockSignals(True)
 
-        self.insp_mode_combo.setCurrentIndex(0 if b.mode == "hold" else 1)
-        self.insp_tap_delay_spin.setValue(b.tap_delay_ms)
-        self.insp_tap_count_spin.setValue(b.tap_count)
-        self.insp_speed_spin.setValue(b.mouse_speed)
-        self.insp_prop_chk.setChecked(b.mouse_proportional)
-        self.insp_min_spin.setValue(b.min_val)
-        self.insp_max_spin.setValue(b.max_val)
-        self.insp_enabled_chk.setChecked(b.enabled)
+        self.drawer.insp_mode_combo.setCurrentIndex(0 if b.mode == "hold" else 1)
+        self.drawer.insp_tap_delay_spin.setValue(b.tap_delay_ms)
+        self.drawer.insp_tap_count_spin.setValue(b.tap_count)
+        self.drawer.insp_speed_spin.setValue(b.mouse_speed)
+        self.drawer.insp_prop_chk.setChecked(b.mouse_proportional)
+        self.drawer.insp_min_spin.setValue(b.min_val)
+        self.drawer.insp_max_spin.setValue(b.max_val)
+        self.drawer.insp_enabled_chk.setChecked(b.enabled)
 
         for w in widgets:
             w.blockSignals(False)
+
+        if open_drawer:
+            self.drawer.open_pill_mode(animate=True)
 
     def _on_insp_edited(self) -> None:
         with self._engine_lock:
@@ -1556,25 +1682,115 @@ class MainWindow(QMainWindow):
             if b is None:
                 return
             old_tap_sig = (b.mode, b.tap_delay_ms, b.tap_count)
-            b.mode = self.insp_mode_combo.currentData()
-            b.tap_delay_ms = self.insp_tap_delay_spin.value()
-            b.tap_count = self.insp_tap_count_spin.value()
-            b.mouse_speed = self.insp_speed_spin.value()
-            b.mouse_proportional = self.insp_prop_chk.isChecked()
-            lo = self.insp_min_spin.value()
-            hi = max(lo + 10, self.insp_max_spin.value())
+            b.mode = self.drawer.insp_mode_combo.currentData()
+            b.tap_delay_ms = self.drawer.insp_tap_delay_spin.value()
+            b.tap_count = self.drawer.insp_tap_count_spin.value()
+            b.mouse_speed = self.drawer.insp_speed_spin.value()
+            b.mouse_proportional = self.drawer.insp_prop_chk.isChecked()
+            lo = self.drawer.insp_min_spin.value()
+            hi = max(lo + 10, self.drawer.insp_max_spin.value())
             b.min_val = lo
             b.max_val = hi
-            b.enabled = self.insp_enabled_chk.isChecked()
+            b.enabled = self.drawer.insp_enabled_chk.isChecked()
             b.normalized()
             if (b.mode, b.tap_delay_ms, b.tap_count) != old_tap_sig:
                 self.engine.reset_tap_state(b.id)
 
         is_tap = (not is_mouse_move_action(b.key)) and (b.mode == "tap")
-        self.insp_tap_delay_spin.setVisible(is_tap)
-        self.insp_tap_count_spin.setVisible(is_tap)
+        self.drawer.insp_tap_delay_spin.setVisible(is_tap)
+        self.drawer.insp_tap_count_spin.setVisible(is_tap)
         self._refresh_card(self._selected_channel_id)
         self._mark_dirty()
+
+    def _sync_channel_drawer(self, open_drawer: bool = True) -> None:
+        profile = self.settings.get_active_profile()
+        cid = self._selected_channel_card_id
+        ch_cfg = profile.channels.get(cid) if cid is not None else None
+        if ch_cfg is None or cid is None:
+            self.drawer.dismiss(animate=True)
+            return
+
+        spec = ch_cfg.to_meta()
+        self.drawer.ch_code_lbl.setText(spec.code)
+        if ch_cfg.source_kind == "mixup":
+            self.drawer.ch_type_lbl.setText("MIX-UP")
+        elif spec.hw_group == "aux":
+            self.drawer.ch_type_lbl.setText("HW AUX")
+        else:
+            self.drawer.ch_type_lbl.setText("HW ANALOG")
+
+        self.drawer.ch_name_edit.blockSignals(True)
+        self.drawer.ch_name_edit.setText(ch_cfg.name)
+        self.drawer.ch_name_edit.blockSignals(False)
+
+        self.drawer.ch_enabled_chk.blockSignals(True)
+        self.drawer.ch_enabled_chk.setChecked(ch_cfg.enabled)
+        self.drawer.ch_enabled_chk.blockSignals(False)
+
+        order = profile.channel_order
+        pos = order.index(cid) if cid in order else -1
+        self.drawer.ch_up_btn.setEnabled(pos > 0)
+        self.drawer.ch_down_btn.setEnabled(0 <= pos < len(order) - 1)
+
+        is_mix = ch_cfg.source_kind == "mixup"
+        self.drawer.ch_edit_mix_btn.setVisible(is_mix)
+        if is_mix and ch_cfg.mix_rule:
+            self.drawer.ch_summary_lbl.setText(f"Rule: {ch_cfg.mix_rule.summary_text()}")
+        else:
+            self.drawer.ch_summary_lbl.setText(
+                f"Source: Physical Input {spec.code} ({spec.short_desc}) · Use ▲ Up / ▼ Down to reorder freely"
+            )
+
+        if open_drawer:
+            self.drawer.open_channel_mode(animate=True)
+
+    def _on_channel_name_edited(self, text: str) -> None:
+        cid = self._selected_channel_card_id
+        if cid is None:
+            return
+        ch_cfg = self.settings.get_active_profile().channels.get(cid)
+        if ch_cfg is None:
+            return
+        ch_cfg.name = text.strip() or ch_cfg.to_meta().code
+        self._refresh_card(cid)
+        self._mark_dirty()
+
+    def _on_channel_drawer_enabled_toggled(self, checked: bool) -> None:
+        if self._selected_channel_card_id is not None:
+            self._on_channel_enabled_toggled(self._selected_channel_card_id, checked)
+
+    def _open_mixup_rules_for_selected(self) -> None:
+        cid = self._selected_channel_card_id
+        if cid is None:
+            return
+        ch_cfg = self.settings.get_active_profile().channels.get(cid)
+        if ch_cfg is None or ch_cfg.source_kind != "mixup":
+            return
+        dlg = EditMixRuleDialog(ch_cfg, self)
+        if dlg.exec() == EditMixRuleDialog.DialogCode.Accepted:
+            with self._engine_lock:
+                self.engine.reset_mixup_state(cid)
+                self.engine.release_all()
+            self._refresh_card(cid)
+            self._sync_channel_drawer(open_drawer=False)
+            self._mark_dirty()
+
+    def _delete_channel_by_id(self, cid: int) -> None:
+        profile = self.settings.get_active_profile()
+        if cid not in profile.channels:
+            return
+        with self._engine_lock:
+            profile.delete_channel(cid)
+            self.engine.reset_mixup_state(cid)
+            self.engine.release_all()
+        if self._selected_channel_card_id == cid or self._selected_channel_id == cid:
+            self._dismiss_drawer(animate=True)
+        self._rebuild_channel_cards()
+        self._mark_dirty()
+
+    def _delete_selected_channel(self) -> None:
+        if self._selected_channel_card_id is not None:
+            self._delete_channel_by_id(self._selected_channel_card_id)
 
     def _rebind_current_selected(self) -> None:
         if self._selected_channel_id and self._selected_binding_id:
@@ -1584,11 +1800,14 @@ class MainWindow(QMainWindow):
         b = self._find_binding(self._selected_channel_id, self._selected_binding_id)
         if b is None or self._selected_channel_id is None:
             return
-        spec = CHANNEL_SPECS[self._selected_channel_id - 1]
+        ch_cfg = self.settings.get_active_profile().channels.get(self._selected_channel_id)
+        if ch_cfg is None:
+            return
+        spec = ch_cfg.to_meta()
         dlg = ColorPickerDialog(b.color, f"{spec.code} · {b.key}", parent=self)
         if dlg.exec() == ColorPickerDialog.DialogCode.Accepted:
             b.color = dlg.selected_hex
-            self.insp_color_btn.set_swatch_color(b.color)
+            self.drawer.insp_color_btn.set_swatch_color(b.color)
             self._refresh_card(self._selected_channel_id)
             self._mark_dirty()
 
