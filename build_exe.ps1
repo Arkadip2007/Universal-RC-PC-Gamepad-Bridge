@@ -8,8 +8,8 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from app.app_icon import ensure_ico_file
 app = QApplication([])
-ensure_ico_file(Path('assets/rc_bridge_v7_2_4.ico'))
-print('Generated assets/rc_bridge_v7_2_4.ico')
+ensure_ico_file(Path('assets/rc_bridge_v7_2_5.ico'))
+print('Generated assets/rc_bridge_v7_2_5.ico')
 "
 if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXITCODE" }
 
@@ -20,8 +20,8 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXI
     --onefile `
     --windowed `
     --uac-admin `
-    --name "RC_Bridge_Studio_v7.2.4" `
-    --icon "assets/rc_bridge_v7_2_4.ico" `
+    --name "RC_Bridge_Studio_v7.2.5" `
+    --icon "assets/rc_bridge_v7_2_5.ico" `
     --distpath "." `
     --exclude-module PySide6.QtWebEngineCore `
     --exclude-module PySide6.QtWebEngineWidgets `
@@ -46,7 +46,7 @@ if (Test-Path ".\dist") {
 if (Test-Path ".\build") {
     Remove-Item ".\build" -Recurse -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path ".\RC_Bridge_Studio_v7.2.4.spec") {
-    Remove-Item ".\RC_Bridge_Studio_v7.2.4.spec" -Force -ErrorAction SilentlyContinue
+if (Test-Path ".\RC_Bridge_Studio_v7.2.5.spec") {
+    Remove-Item ".\RC_Bridge_Studio_v7.2.5.spec" -Force -ErrorAction SilentlyContinue
 }
-Write-Host "Build Complete: RC_Bridge_Studio_v7.2.4.exe"
+Write-Host "Build Complete: RC_Bridge_Studio_v7.2.5.exe"

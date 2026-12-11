@@ -50,6 +50,8 @@ class ReceiverSnapshot:
     packet_hz: float = 0.0
     in_failsafe: bool = False
     telemetry_muted: bool = False
+    boot_waiting: bool = False
+    had_live_stream: bool = False
     raw_axes: list[int] = field(default_factory=lambda: [RC_CENTER, RC_CENTER, RC_CENTER, RC_CENTER])
     channels: dict[int, int] = field(
         default_factory=lambda: {spec.channel_id: RC_CENTER if spec.kind == "stick_center" else RC_MIN for spec in CHANNEL_SPECS}
@@ -150,11 +152,19 @@ class SerialReceiverReader:
         self._raw_axes: list[int] = [RC_CENTER, RC_CENTER, RC_CENTER, RC_CENTER]
         self._switches: tuple[int, int, int] = (0, 0, 0)
         self._last_packet_time: float = 0.0
+        self._connect_time: float = 0.0
+        self._had_live_stream: bool = False
         self._packet_times: deque[float] = deque(maxlen=60)
         self._in_failsafe: bool = False
         self._telemetry_muted: bool = False
         self._last_error: str = ""
         self._log_lines: deque[str] = deque(maxlen=120)
+
+    @property
+    def is_port_open(self) -> bool:
+        """Thread-safe check of whether the serial COM port is currently open."""
+        with self._lock:
+            return self._port_open
 
     def connect(self, port: str, baud: int = 115200) -> tuple[bool, str]:
         self.disconnect()
@@ -172,6 +182,8 @@ class SerialReceiverReader:
             self._baud_rate = baud
             self._port_open = True
             self._last_packet_time = 0.0
+            self._connect_time = time.monotonic()
+            self._had_live_stream = False
             self._packet_times.clear()
             self._in_failsafe = False
             self._telemetry_muted = False
@@ -204,6 +216,9 @@ class SerialReceiverReader:
 
         with self._lock:
             self._packet_times.clear()
+            self._had_live_stream = False
+            self._in_failsafe = False
+            self._telemetry_muted = False
             self._log_lines.append("[PC] Disconnected")
 
     def pop_logs(self) -> list[str]:
@@ -226,6 +241,7 @@ class SerialReceiverReader:
                     self._last_error = str(exc)
                     self._port_open = False
                     self._log_lines.append(f"[PC] Serial error: {exc}")
+                self._packet_event.set()
                 break
 
             if not raw_line:
@@ -243,19 +259,32 @@ class SerialReceiverReader:
                     self._raw_axes = [t, y, p, r]
                     self._switches = (ch5, ch6, ch7)
                     self._last_packet_time = now
+                    self._had_live_stream = True
                     self._packet_times.append(now)
                     self._in_failsafe = False
                     self._telemetry_muted = False
                 self._packet_event.set()
             else:
+                wake_now = False
                 with self._lock:
-                    if "MUTED" in line or "Click D5 6-times" in line:
+                    if "TELEMETRY STREAM MUTED" in line:
+                        self._telemetry_muted = True
+                        self._last_packet_time = 0.0
+                        self._packet_times.clear()
+                        wake_now = True
+                    elif "MUTED" in line or "Click D5 6-times" in line:
                         self._telemetry_muted = True
                     elif "ENABLED" in line or "Restored" in line:
                         self._telemetry_muted = False
-                    if "Failsafe" in line:
+                        self._in_failsafe = False
+                    if "Failsafe" in line or "Signal Lost" in line:
                         self._in_failsafe = True
+                        self._last_packet_time = 0.0
+                        self._packet_times.clear()
+                        wake_now = True
                     self._log_lines.append(line)
+                if wake_now:
+                    self._packet_event.set()
 
     def clear_packet_signal(self) -> None:
         """Reset packet arrival flag immediately before reading a snapshot."""
@@ -278,6 +307,8 @@ class SerialReceiverReader:
             raw_axes = list(self._raw_axes)
             sw1, sw2, sw7 = self._switches
             last_pkt = self._last_packet_time
+            conn_t = self._connect_time
+            had_live = self._had_live_stream
             muted = self._telemetry_muted
             in_fs = self._in_failsafe
             last_err = self._last_error
@@ -291,6 +322,12 @@ class SerialReceiverReader:
                     pkt_hz = (len(self._packet_times) - 1) / span
 
         receiving = port_open and last_pkt > 0.0 and (now - last_pkt) <= 1.2
+        boot_waiting = False
+        if port_open and not receiving and not muted:
+            if had_live:
+                in_fs = True
+            elif conn_t > 0.0 and (now - conn_t) < 2.2:
+                boot_waiting = True
 
         channels: dict[int, int] = {}
         for spec in CHANNEL_SPECS[:4]:
@@ -310,6 +347,8 @@ class SerialReceiverReader:
             packet_hz=pkt_hz,
             in_failsafe=in_fs,
             telemetry_muted=muted,
+            boot_waiting=boot_waiting,
+            had_live_stream=had_live,
             raw_axes=raw_axes,
             channels=channels,
             last_error=last_err,

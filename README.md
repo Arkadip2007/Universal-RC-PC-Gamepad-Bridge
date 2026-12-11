@@ -1,8 +1,18 @@
-# Version 7.2.4: RC Bridge Studio (`RC_Bridge_Studio_v7.2.4.exe`)
+# Version 7.2.5: RC Bridge Studio (`RC_Bridge_Studio_v7.2.5.exe`)
 
-Analog Mix-Up Pass-Through & Speed/Curve-Controlled Mouse Scroll:
+Serial Link UI Sync Fix & Clearer `D5 x6` Telemetry Status:
 
-## New in v7.2.4:
+## New in v7.2.5:
+1. **Fixed `CONNECT` / Red `DISCONNECT` Button Desync Bug ([main_window.py](app/main_window.py), [serial_reader.py](app/serial_reader.py)):**
+   - Fixed a startup/polling race condition where the button stayed blue **`CONNECT`** (and COM dropdowns stayed unlocked) even after the Receiver was connected as **`Live`** or **`Muted`**.
+   - `_connect_serial()` now pushes an instant connected snapshot to the engine loop, and `_on_tick()` enforces strict two-way state sync (`port_open == True` always guarantees red **`DISCONNECT`**).
+2. **Clearer Red `DISCONNECT` Styling & TX `D5 x6` Prompt ([animated_button.py](app/widgets/animated_button.py)):**
+   - Enhanced the red `danger` button palette so **`DISCONNECT`** stands out clearly in crimson red.
+   - Added live warning banners both in the serial sidebar and in the top workspace ribbon (`tx_alert_badge`):
+     - **Suddenly lost TX link (`Failsafe`):** vivid crimson **`⚠ TX CONNECTION LOST · Signal Cut (Failsafe)`** (and instant `release_all()` failsafe).
+     - **Connected while TX Off / Serial Muted:** amber **`⚠ TX Off or Serial Muted · Press TX D5 x6`**.
+
+## Carried Forward from v7.2.4:
 1. **Digital Mix-Up vs Analog Mix-Up (`Follow Stick 1000–2000`):**
    - Switch between **`Digital Mix-Up (Switch 1000 / 2000)`** and **`Analog Mix-Up (Follow Stick 1000–2000)`** inside Create Channel & Edit Mix-Up Rules.
    - Example (`SW2 + Pitch = Smooth Scroll`): when `SW2` (`CH-6`) is inactive, the Analog Mix-Up stays at neutral `1500` while `CH-3 Pitch` aims normally (`0 ms` lag); holding `SW2` mirrors `CH-3`'s full `1000–2000` stick travel into the Mix-Up channel while optionally blocking `CH-3` / `CH-6` under **`Exclusive -> Block Selected Parents`**.
