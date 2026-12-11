@@ -491,14 +491,16 @@ class MixRuleEditorWidget(QWidget):
         out_lbl.setStyleSheet("color: #7DD3FC; font-weight: 700; border: none;")
 
         self.mix_type_combo = QComboBox()
-        self.mix_type_combo.addItem("Digital Mix-Up (Switch 1000 / 2000)", "digital")
-        self.mix_type_combo.addItem("Analog Mix-Up (Follow Stick 1000–2000)", "analog")
+        self.mix_type_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.mix_type_combo.addItem("Digital (Switch 1000 / 2000)", "digital")
+        self.mix_type_combo.addItem("Analog (Follow Stick 1000–2000)", "analog")
         self.mix_type_combo.setCurrentIndex(1 if rule.analog_source_hw is not None else 0)
         self.mix_type_combo.currentIndexChanged.connect(self._on_mix_type_changed)
 
         self.analog_src_lbl = QLabel("Follow Stick:")
         self.analog_src_lbl.setStyleSheet("color: #BAE6FD; font-weight: 600; border: none;")
         self.analog_src_combo = QComboBox()
+        self.analog_src_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         for spec in HARDWARE_SPECS:
             if spec.hw_group == "analog":
                 self.analog_src_combo.addItem(f"{spec.code} · {spec.name}", spec.channel_id)
@@ -508,14 +510,14 @@ class MixRuleEditorWidget(QWidget):
             self.analog_src_combo.setCurrentIndex(a_idx)
         self.analog_src_combo.currentIndexChanged.connect(self._on_mix_type_changed)
 
-        self.analog_hint_lbl = QLabel("Inactive → 1500 · Active → mirrors live Stick")
+        self.analog_hint_lbl = QLabel("1500 idle · follows Stick")
         self.analog_hint_lbl.setStyleSheet("color: #22D3EE; font-size: 11px; border: none;")
 
         out_row.addWidget(out_lbl)
-        out_row.addWidget(self.mix_type_combo)
+        out_row.addWidget(self.mix_type_combo, 1)
         out_row.addWidget(self.analog_src_lbl)
-        out_row.addWidget(self.analog_src_combo)
-        out_row.addWidget(self.analog_hint_lbl, 1)
+        out_row.addWidget(self.analog_src_combo, 1)
+        out_row.addWidget(self.analog_hint_lbl)
         root.addWidget(out_card)
 
         # Scrollable conditions container
@@ -733,7 +735,7 @@ class CreateChannelDialog(QDialog):
         self._initial_key: str = ""
 
         self.setWindowTitle("Create Channel — Hardware Available / Programmable Mix-Up")
-        self.setMinimumSize(820, 610)
+        self.setMinimumSize(860, 620)
         self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
 
         root = QVBoxLayout(self)
@@ -951,22 +953,47 @@ class CreateChannelDialog(QDialog):
 
 
 class EditMixRuleDialog(QDialog):
-    """Edit Rules dialog for an existing Mix-Up / Programmable channel."""
+    """Edit Rules dialog for an existing Mix-Up / Programmable channel with inline rename."""
 
     def __init__(self, ch_cfg: ChannelConfig, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ch_cfg = ch_cfg
-        self.setWindowTitle(f"Edit Mix-Up Rules — {ch_cfg.name}")
-        self.setMinimumSize(790, 520)
+        self._draft_name = ch_cfg.name or ch_cfg.to_meta().code
+        self.setWindowTitle(f"Edit Mix-Up Rules — {self._draft_name}")
+        self.setMinimumSize(860, 540)
         self.setStyleSheet("QDialog { background-color: #060B18; color: #E0F2FE; }")
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
 
-        hdr = QLabel(f"Programmable Rules & Priority — {ch_cfg.to_meta().code} ({ch_cfg.name})")
-        hdr.setStyleSheet("color: #F0F9FF; font-size: 14px; font-weight: 800;")
-        root.addWidget(hdr)
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(8)
+        self._code_str = ch_cfg.to_meta().code
+        self.hdr_lbl = QLabel(f"Programmable Rules & Priority — {self._code_str} ({self._draft_name})")
+        self.hdr_lbl.setStyleSheet("color: #F0F9FF; font-size: 14px; font-weight: 800;")
+
+        self.name_edit = QLineEdit(self._draft_name)
+        self.name_edit.setPlaceholderText("Mix-Up channel name...")
+        self.name_edit.setFixedHeight(28)
+        self.name_edit.setMinimumWidth(210)
+        self.name_edit.setMaximumWidth(320)
+        self.name_edit.setStyleSheet(
+            "QLineEdit { background-color: #050914; color: #F0F9FF; border: 1px solid #38BDF8; border-radius: 7px; padding: 2px 8px; font-weight: 700; }"
+        )
+        self.name_edit.setVisible(False)
+        self.name_edit.returnPressed.connect(lambda: self._finish_inline_rename(commit=True))
+
+        self.rename_btn = AnimatedPillButton("✎", variant="secondary", radius=7.0, shimmer_on_hover=False)
+        self.rename_btn.setFixedSize(28, 28)
+        self.rename_btn.setToolTip("Rename this Mix-Up channel")
+        self.rename_btn.clicked.connect(self._on_rename_btn_clicked)
+
+        hdr_row.addWidget(self.hdr_lbl)
+        hdr_row.addWidget(self.name_edit)
+        hdr_row.addWidget(self.rename_btn)
+        hdr_row.addStretch(1)
+        root.addLayout(hdr_row)
 
         rule = ch_cfg.mix_rule or MixRule()
         self.rule_editor = MixRuleEditorWidget(rule, self)
@@ -984,7 +1011,38 @@ class EditMixRuleDialog(QDialog):
         foot.addWidget(save_btn)
         root.addLayout(foot)
 
+    def _on_rename_btn_clicked(self) -> None:
+        if self.name_edit.isVisible():
+            self._finish_inline_rename(commit=True)
+        else:
+            self._start_inline_rename()
+
+    def _start_inline_rename(self) -> None:
+        self.name_edit.setText(self._draft_name)
+        self.hdr_lbl.setText(f"Programmable Rules & Priority — {self._code_str}:")
+        self.name_edit.setVisible(True)
+        self.name_edit.setFocus()
+        self.name_edit.selectAll()
+        self.rename_btn.setText("✓")
+        self.rename_btn.set_variant("cyan")
+        self.rename_btn.setToolTip("Confirm Mix-Up name")
+
+    def _finish_inline_rename(self, commit: bool = True) -> None:
+        if commit:
+            entered = self.name_edit.text().strip()
+            if entered:
+                self._draft_name = entered
+        self.name_edit.setVisible(False)
+        self.hdr_lbl.setText(f"Programmable Rules & Priority — {self._code_str} ({self._draft_name})")
+        self.setWindowTitle(f"Edit Mix-Up Rules — {self._draft_name}")
+        self.rename_btn.setText("✎")
+        self.rename_btn.set_variant("secondary")
+        self.rename_btn.setToolTip("Rename this Mix-Up channel")
+
     def _save(self) -> None:
+        if self.name_edit.isVisible():
+            self._finish_inline_rename(commit=True)
+        self.ch_cfg.name = self._draft_name.strip() or self._code_str
         self.ch_cfg.mix_rule = self.rule_editor.build_rule()
         self.ch_cfg.normalized()
         self.accept()
