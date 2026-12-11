@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.input_win32 import is_mouse_curve_action
 from app.models import (
     HARDWARE_BY_ID,
     HARDWARE_SPECS,
@@ -478,6 +479,45 @@ class MixRuleEditorWidget(QWidget):
         top_bar.addWidget(add_cond_btn)
         root.addLayout(top_bar)
 
+        # Mix-Up Output Type (Digital Switch ON/OFF vs Analog Stick Pass-Through)
+        out_card = QFrame()
+        out_card.setStyleSheet(
+            "QFrame { background-color: #091225; border: 1px solid #1E3A5F; border-radius: 9px; }"
+        )
+        out_row = QHBoxLayout(out_card)
+        out_row.setContentsMargins(10, 7, 10, 7)
+        out_row.setSpacing(8)
+        out_lbl = QLabel("Mix-Up Mode:")
+        out_lbl.setStyleSheet("color: #7DD3FC; font-weight: 700; border: none;")
+
+        self.mix_type_combo = QComboBox()
+        self.mix_type_combo.addItem("Digital Mix-Up (Switch 1000 / 2000)", "digital")
+        self.mix_type_combo.addItem("Analog Mix-Up (Follow Stick 1000–2000)", "analog")
+        self.mix_type_combo.setCurrentIndex(1 if rule.analog_source_hw is not None else 0)
+        self.mix_type_combo.currentIndexChanged.connect(self._on_mix_type_changed)
+
+        self.analog_src_lbl = QLabel("Follow Stick:")
+        self.analog_src_lbl.setStyleSheet("color: #BAE6FD; font-weight: 600; border: none;")
+        self.analog_src_combo = QComboBox()
+        for spec in HARDWARE_SPECS:
+            if spec.hw_group == "analog":
+                self.analog_src_combo.addItem(f"{spec.code} · {spec.name}", spec.channel_id)
+        a_target = rule.analog_source_hw if rule.analog_source_hw in (1, 2, 3, 4) else 3
+        a_idx = self.analog_src_combo.findData(a_target)
+        if a_idx >= 0:
+            self.analog_src_combo.setCurrentIndex(a_idx)
+        self.analog_src_combo.currentIndexChanged.connect(self._on_mix_type_changed)
+
+        self.analog_hint_lbl = QLabel("Inactive → 1500 · Active → mirrors live Stick")
+        self.analog_hint_lbl.setStyleSheet("color: #22D3EE; font-size: 11px; border: none;")
+
+        out_row.addWidget(out_lbl)
+        out_row.addWidget(self.mix_type_combo)
+        out_row.addWidget(self.analog_src_lbl)
+        out_row.addWidget(self.analog_src_combo)
+        out_row.addWidget(self.analog_hint_lbl, 1)
+        root.addWidget(out_card)
+
         # Scrollable conditions container
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -563,7 +603,7 @@ class MixRuleEditorWidget(QWidget):
         if not self._rows:
             self.add_condition(MixCondition(source_hw=5))
 
-        used_hw = {int(r.src_combo.currentData()) for r in self._rows}
+        used_hw = self._active_hw_sources()
         self._prev_used_hw = set(used_hw)
         init_supp = rule.effective_suppressed_hw_ids() if rule.conflict_mode == "exclusive" else set()
         for hid, chk in self._supp_checks.items():
@@ -573,7 +613,24 @@ class MixRuleEditorWidget(QWidget):
             chk.blockSignals(False)
 
         self._initializing = False
+        self._sync_mix_type_controls()
         self._sync_conflict_controls()
+
+    def _active_hw_sources(self) -> set[int]:
+        used = {int(r.src_combo.currentData()) for r in self._rows}
+        if self.mix_type_combo.currentData() == "analog":
+            used.add(int(self.analog_src_combo.currentData()))
+        return used
+
+    def _sync_mix_type_controls(self) -> None:
+        is_analog = self.mix_type_combo.currentData() == "analog"
+        self.analog_src_lbl.setVisible(is_analog)
+        self.analog_src_combo.setVisible(is_analog)
+        self.analog_hint_lbl.setVisible(is_analog)
+
+    def _on_mix_type_changed(self) -> None:
+        self._sync_mix_type_controls()
+        self._refresh_source_checks()
 
     def add_condition(self, cond: MixCondition) -> None:
         if len(self._rows) >= 8:
@@ -601,7 +658,7 @@ class MixRuleEditorWidget(QWidget):
     def _refresh_source_checks(self) -> None:
         if self._initializing:
             return
-        used_hw = {int(r.src_combo.currentData()) for r in self._rows}
+        used_hw = self._active_hw_sources()
         added_hw = used_hw - self._prev_used_hw
         is_excl = self.conflict_combo.currentData() == "exclusive"
         for hid, chk in self._supp_checks.items():
@@ -618,7 +675,7 @@ class MixRuleEditorWidget(QWidget):
     def _update_supp_hint(self) -> None:
         if self._initializing:
             return
-        used_hw = sorted({int(r.src_combo.currentData()) for r in self._rows})
+        used_hw = sorted(self._active_hw_sources())
         blocked = [f"CH-{hid}" for hid in used_hw if self._supp_checks[hid].isChecked()]
         kept = [f"CH-{hid}" for hid in used_hw if not self._supp_checks[hid].isChecked()]
         if not blocked:
@@ -637,7 +694,7 @@ class MixRuleEditorWidget(QWidget):
         self.obs_spin.setVisible(is_excl)
         self.supp_wrap.setVisible(is_excl)
         if is_excl:
-            used_hw = {int(r.src_combo.currentData()) for r in self._rows}
+            used_hw = self._active_hw_sources()
             if not any(self._supp_checks[hid].isChecked() for hid in used_hw):
                 for hid in used_hw:
                     self._supp_checks[hid].blockSignals(True)
@@ -647,7 +704,10 @@ class MixRuleEditorWidget(QWidget):
 
     def build_rule(self) -> MixRule:
         conds = [r.to_condition() for r in self._rows]
+        analog_hw = int(self.analog_src_combo.currentData()) if self.mix_type_combo.currentData() == "analog" else None
         used_hw = {c.source_hw for c in conds}
+        if analog_hw is not None:
+            used_hw.add(analog_hw)
         chosen_supp = [hid for hid, chk in self._supp_checks.items() if hid in used_hw and chk.isChecked()]
         conflict_mode = str(self.conflict_combo.currentData())
         if conflict_mode == "exclusive" and not chosen_supp:
@@ -658,6 +718,7 @@ class MixRuleEditorWidget(QWidget):
             conflict_mode=conflict_mode,
             suppress_hw_ids=chosen_supp if conflict_mode == "exclusive" else [],
             observation_ms=self.obs_spin.value(),
+            analog_source_hw=analog_hw,
         ).normalized()
 
 
@@ -859,7 +920,7 @@ class CreateChannelDialog(QDialog):
             self._initial_key = dlg.selected_key
             self.bind_key_btn.setText(f"Key: {self._initial_key}")
             self.bind_key_btn.set_variant("active")
-            self.bind_mode_combo.setVisible(True)
+            self.bind_mode_combo.setVisible(not is_mouse_curve_action(self._initial_key))
 
     def _accept_hardware(self) -> None:
         item = self.hw_list.currentItem()
@@ -876,11 +937,12 @@ class CreateChannelDialog(QDialog):
         name = self.mix_name_edit.text().strip() or f"Mix-Up #{self.profile.next_mixup_id()}"
         init_binding = None
         if self._initial_key:
+            lo = 1580 if rule.analog_source_hw is not None else 1800
             init_binding = RangeBinding(
                 key=self._initial_key,
-                min_val=1800,
+                min_val=lo,
                 max_val=2000,
-                mode=str(self.bind_mode_combo.currentData()),
+                mode="hold" if (rule.analog_source_hw is not None or is_mouse_curve_action(self._initial_key)) else str(self.bind_mode_combo.currentData()),
                 color="#2DD4BF",
             )
         self.created_channel = self.profile.add_mixup_channel(name=name, mix_rule=rule, initial_binding=init_binding)

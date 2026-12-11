@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.input_win32 import is_mouse_move_action
+from app.input_win32 import is_mouse_curve_action
 from app.mapper import pack_binding_lanes
 from app.models import (
     PALETTE_COLORS,
@@ -282,7 +282,7 @@ class ChannelRangeCanvas(QWidget):
             )
             b = pill.binding
             status = "ACTIVE" if b.id in self._active_ids else ("OFF" if not b.enabled else "Idle")
-            if is_mouse_move_action(b.key):
+            if is_mouse_curve_action(b.key):
                 mode_info = "MOUSE CURVE"
                 extra = "\nRight-click -> Edit Speed Curve Graph..."
             elif b.mode == "tap":
@@ -315,7 +315,7 @@ class ChannelRangeCanvas(QWidget):
         act_key = menu.addAction(f"Change Binding ({binding.key})...")
         act_curve = None
         act_mode = None
-        if is_mouse_move_action(binding.key):
+        if is_mouse_curve_action(binding.key):
             act_curve = menu.addAction("Edit Speed Curve Graph...")
         else:
             act_mode = menu.addAction(
@@ -457,7 +457,7 @@ class ChannelRangeCanvas(QWidget):
                 text_color = QColor("#475569")
             p.setPen(text_color)
 
-            if is_mouse_move_action(b.key):
+            if is_mouse_curve_action(b.key):
                 badge = f"{b.key} ∿"
             elif b.mode == "tap":
                 rep_lbl = "TAP ∞" if b.tap_count == 0 else f"{b.tap_count}x TAP"
@@ -699,6 +699,8 @@ class ChannelCard(QFrame):
 
     def _type_badge_text(self) -> str:
         if self.config.source_kind == "mixup":
+            if self.config.mix_rule and self.config.mix_rule.analog_source_hw is not None:
+                return "AMIX"
             return "MIX"
         if self.spec.hw_group == "aux":
             return "AUX"

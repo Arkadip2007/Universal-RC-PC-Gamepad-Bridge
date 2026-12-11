@@ -1,8 +1,15 @@
-# Version 7.2.3: RC Bridge Studio (`RC_Bridge_Studio_v7.2.3.exe`)
+# Version 7.2.4: RC Bridge Studio (`RC_Bridge_Studio_v7.2.4.exe`)
 
-Mix-Up Editor UI & Exclusive Parent Suppression fixes:
+Analog Mix-Up Pass-Through & Speed/Curve-Controlled Mouse Scroll:
 
-## New in v7.2.3:
+## New in v7.2.4:
+1. **Digital Mix-Up vs Analog Mix-Up (`Follow Stick 1000–2000`):**
+   - Switch between **`Digital Mix-Up (Switch 1000 / 2000)`** and **`Analog Mix-Up (Follow Stick 1000–2000)`** inside Create Channel & Edit Mix-Up Rules.
+   - Example (`SW2 + Pitch = Smooth Scroll`): when `SW2` (`CH-6`) is inactive, the Analog Mix-Up stays at neutral `1500` while `CH-3 Pitch` aims normally (`0 ms` lag); holding `SW2` mirrors `CH-3`'s full `1000–2000` stick travel into the Mix-Up channel while optionally blocking `CH-3` / `CH-6` under **`Exclusive -> Block Selected Parents`**.
+2. **Continuous Speed & Curve Graph for `Mouse Scroll Up / Down`:**
+   - **`Mouse Scroll Up`** and **`Mouse Scroll Down`** now share the exact **`Max [..] sc`** speed spinbox, **`Curve`** proportional toggle, and interactive **`∿ Curve Graph`** (`15`-point PCHIP spline editor) — working on both **Analog Sticks / Analog Mix-Ups** and **Digital Switches (`SW1`/`SW2`)**.
+
+## Carried Forward from v7.2.3:
 1. **Interactive Dual-Handle `ThresholdRangeSlider` inside Mix-Up Conditions:**
    - Added a glowing Ocean-Blue dual-handle slider (`1000–2000` with `1500` center marker) directly beside **`Active Threshold: Min / Max`**.
    - Drag either Min/Max handle or slide the highlighted middle range band smoothly; live-synced with `Min`/`Max` spinboxes.

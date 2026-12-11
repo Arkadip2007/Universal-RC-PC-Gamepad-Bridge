@@ -3,8 +3,10 @@
   "description": "",
   "channel_order": [
     1,
+    4,
     3,
-    4
+    5,
+    6
   ],
   "channels": {
     "1": {
@@ -19,7 +21,7 @@
       "bindings": [
         {
           "key": "Up",
-          "min_val": 1540,
+          "min_val": 1580,
           "max_val": 2000,
           "mode": "hold",
           "tap_ms": 45,
@@ -50,62 +52,12 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#00FF02",
+          "color": "#38BDF8",
           "enabled": true,
-          "id": "c4405acd"
+          "id": "776206be"
         },
         {
           "key": "Down",
-          "min_val": 1000,
-          "max_val": 1460,
-          "mode": "hold",
-          "tap_ms": 45,
-          "tap_delay_ms": 1000,
-          "tap_count": 0,
-          "mouse_speed": 14,
-          "mouse_proportional": true,
-          "mouse_curve": [
-            [
-              0.0,
-              0.0
-            ],
-            [
-              0.25,
-              0.08
-            ],
-            [
-              0.5,
-              0.28
-            ],
-            [
-              0.75,
-              0.62
-            ],
-            [
-              1.0,
-              1.0
-            ]
-          ],
-          "mouse_curve_smooth": true,
-          "color": "#FF0000",
-          "enabled": true,
-          "id": "b66bd81c"
-        }
-      ],
-      "mix_rule": null
-    },
-    "3": {
-      "channel_id": 3,
-      "name": "Pitch (Right Y)",
-      "short_desc": "Right Stick Up / Down (P)",
-      "kind": "stick_center",
-      "source_kind": "hardware",
-      "hardware_channel": 3,
-      "accent_color": "#22D3EE",
-      "enabled": true,
-      "bindings": [
-        {
-          "key": "X",
           "min_val": 1000,
           "max_val": 1420,
           "mode": "hold",
@@ -137,10 +89,23 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#A6F838",
+          "color": "#3B82F6",
           "enabled": true,
-          "id": "107a9134"
-        },
+          "id": "d0296f6a"
+        }
+      ],
+      "mix_rule": null
+    },
+    "3": {
+      "channel_id": 3,
+      "name": "Pitch (Right Y)",
+      "short_desc": "Right Stick Up / Down (P)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 3,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
         {
           "key": "Q",
           "min_val": 1580,
@@ -174,62 +139,12 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#E09200",
+          "color": "#38BDF8",
           "enabled": true,
-          "id": "c8c840ae"
-        }
-      ],
-      "mix_rule": null
-    },
-    "4": {
-      "channel_id": 4,
-      "name": "Roll (Right X)",
-      "short_desc": "Right Stick Left / Right (R)",
-      "kind": "stick_center",
-      "source_kind": "hardware",
-      "hardware_channel": 4,
-      "accent_color": "#22D3EE",
-      "enabled": true,
-      "bindings": [
-        {
-          "key": "Right",
-          "min_val": 1580,
-          "max_val": 2000,
-          "mode": "hold",
-          "tap_ms": 45,
-          "tap_delay_ms": 1000,
-          "tap_count": 0,
-          "mouse_speed": 14,
-          "mouse_proportional": true,
-          "mouse_curve": [
-            [
-              0.0,
-              0.0
-            ],
-            [
-              0.25,
-              0.08
-            ],
-            [
-              0.5,
-              0.28
-            ],
-            [
-              0.75,
-              0.62
-            ],
-            [
-              1.0,
-              1.0
-            ]
-          ],
-          "mouse_curve_smooth": true,
-          "color": "#6500FF",
-          "enabled": true,
-          "id": "dc4bc783"
+          "id": "fa354263"
         },
         {
-          "key": "Left",
+          "key": "X",
           "min_val": 1000,
           "max_val": 1420,
           "mode": "hold",
@@ -261,9 +176,196 @@
             ]
           ],
           "mouse_curve_smooth": true,
-          "color": "#E900FF",
+          "color": "#3B82F6",
           "enabled": true,
-          "id": "a86ca286"
+          "id": "eb55e172"
+        }
+      ],
+      "mix_rule": null
+    },
+    "4": {
+      "channel_id": 4,
+      "name": "Roll (Right X)",
+      "short_desc": "Right Stick Left / Right (R)",
+      "kind": "stick_center",
+      "source_kind": "hardware",
+      "hardware_channel": 4,
+      "accent_color": "#22D3EE",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Right",
+          "min_val": 1745,
+          "max_val": 2000,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "3fb11f5e"
+        },
+        {
+          "key": "Left",
+          "min_val": 1000,
+          "max_val": 1245,
+          "mode": "hold",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#3B82F6",
+          "enabled": true,
+          "id": "81e0b493"
+        }
+      ],
+      "mix_rule": null
+    },
+    "5": {
+      "channel_id": 5,
+      "name": "Aux SW1 (D2)",
+      "short_desc": "Auxiliary Switch 1 (CH5)",
+      "kind": "switch_2pos",
+      "source_kind": "hardware",
+      "hardware_channel": 5,
+      "accent_color": "#60A5FA",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Enter",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "21049e6e"
+        }
+      ],
+      "mix_rule": null
+    },
+    "6": {
+      "channel_id": 6,
+      "name": "Aux SW2 (D4)",
+      "short_desc": "Auxiliary Switch 2 (CH6)",
+      "kind": "switch_2pos",
+      "source_kind": "hardware",
+      "hardware_channel": 6,
+      "accent_color": "#60A5FA",
+      "enabled": true,
+      "bindings": [
+        {
+          "key": "Esc",
+          "min_val": 1800,
+          "max_val": 2000,
+          "mode": "tap",
+          "tap_ms": 45,
+          "tap_delay_ms": 1000,
+          "tap_count": 0,
+          "mouse_speed": 14,
+          "mouse_proportional": true,
+          "mouse_curve": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.25,
+              0.08
+            ],
+            [
+              0.5,
+              0.28
+            ],
+            [
+              0.75,
+              0.62
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "mouse_curve_smooth": true,
+          "color": "#38BDF8",
+          "enabled": true,
+          "id": "9f2fc31d"
         }
       ],
       "mix_rule": null
