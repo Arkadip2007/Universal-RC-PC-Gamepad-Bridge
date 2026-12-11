@@ -574,6 +574,89 @@ class TestVersion72Core(unittest.TestCase):
         ed2.close()
         app.processEvents()
 
+    def test_serial_connect_disconnect_button_two_way_sync(self) -> None:
+        """Ensure Connect/Disconnect button always switches to red DISCONNECT whenever port_open is True."""
+        import os
+        from pathlib import Path
+        from PySide6.QtWidgets import QApplication
+        from app.main_window import MainWindow
+        from app.models import default_settings_path
+        from app.serial_reader import ReceiverSnapshot
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        app = QApplication.instance() or QApplication([])
+
+        settings_file = default_settings_path()
+        orig_bytes = settings_file.read_bytes() if settings_file.exists() else None
+        win = MainWindow()
+        try:
+            # Stop live background loop so we deterministically drive snapshots & _on_tick()
+            win._poll_timer.stop()
+            win._worker_stop.set()
+            win.reader.wake()
+            win._worker_thread.join(timeout=1.0)
+
+            # Simulate stale False -> then True (Live) arriving in _on_tick() (the exact race bug!)
+            win._sync_serial_ui_state(False)
+            self.assertEqual(win.connect_btn.text(), "CONNECT")
+            self.assertEqual(win.connect_btn._variant, "primary")
+
+            win._latest_snap = ReceiverSnapshot(
+                port_open=True,
+                receiving_packets=True,
+                port_name="COM5",
+                baud_rate=115200,
+                packet_hz=48.0,
+            )
+            win._on_tick()
+            self.assertEqual(win.connect_btn.text(), "DISCONNECT")
+            self.assertEqual(win.connect_btn._variant, "danger")
+            self.assertFalse(win.port_combo.isEnabled())
+            self.assertIn("Live (COM5)", win.conn_badge.text())
+            self.assertFalse(win.tx_alert_badge.isVisibleTo(win))
+
+            # Muted / TX Off state while port still open -> keeps red DISCONNECT and shows TX Off/Muted warning + D5 x6!
+            win._latest_snap = ReceiverSnapshot(
+                port_open=True,
+                receiving_packets=False,
+                port_name="COM5",
+                baud_rate=115200,
+                telemetry_muted=True,
+            )
+            win._on_tick()
+            self.assertEqual(win.connect_btn.text(), "DISCONNECT")
+            self.assertEqual(win.connect_btn._variant, "danger")
+            self.assertIn("D5 x6", win.conn_badge.text())
+            self.assertIn("D5 x6", win.tx_alert_badge.text())
+
+            # TX Signal Lost / Failsafe -> keeps red DISCONNECT and shows prominent TX SIGNAL LOST alert!
+            win._latest_snap = ReceiverSnapshot(
+                port_open=True,
+                receiving_packets=False,
+                port_name="COM5",
+                baud_rate=115200,
+                in_failsafe=True,
+            )
+            win._on_tick()
+            self.assertEqual(win.connect_btn.text(), "DISCONNECT")
+            self.assertIn("SIGNAL LOST", win.conn_badge.text())
+            self.assertIn("TX CONNECTION LOST", win.tx_alert_badge.text())
+
+            # Port closes -> MUST revert to blue CONNECT and unlock dropdown!
+            win._latest_snap = ReceiverSnapshot(port_open=False)
+            win._on_tick()
+            self.assertEqual(win.connect_btn.text(), "CONNECT")
+            self.assertEqual(win.connect_btn._variant, "primary")
+            self.assertTrue(win.port_combo.isEnabled())
+            self.assertIn("Disconnected", win.conn_badge.text())
+        finally:
+            win._dirty = False
+            win._perform_full_shutdown()
+            win.close()
+            if orig_bytes is not None:
+                settings_file.write_bytes(orig_bytes)
+            app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
