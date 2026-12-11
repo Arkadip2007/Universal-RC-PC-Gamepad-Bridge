@@ -124,7 +124,7 @@ class KeyCaptureDialog(QDialog):
         )
         layout.addWidget(self.capture_box)
 
-        move_hdr = QLabel("MOUSE MOVEMENT (SUPPORTS CUSTOM SPEED CURVE GRAPH)")
+        move_hdr = QLabel("MOUSE MOVEMENT & SCROLL (SUPPORT SPEED CONTROL + CURVE GRAPH)")
         move_hdr.setStyleSheet("font-size: 10px; font-weight: 800; color: #22D3EE; letter-spacing: 0.8px;")
         layout.addWidget(move_hdr)
 
@@ -143,7 +143,20 @@ class KeyCaptureDialog(QDialog):
             move_row.addWidget(btn)
         layout.addLayout(move_row)
 
-        click_hdr = QLabel("MOUSE CLICKS & SCROLL")
+        scroll_row = QHBoxLayout()
+        scroll_row.setSpacing(8)
+        for label, val in (
+            ("⇪ Scroll Up (Speed + Curve)", "Mouse Scroll Up"),
+            ("⇩ Scroll Down (Speed + Curve)", "Mouse Scroll Down"),
+        ):
+            btn = AnimatedPillButton(label, variant="cyan", radius=8.0)
+            btn.setFixedHeight(30)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda _chk=False, k=val: self._set_key(k))
+            scroll_row.addWidget(btn)
+        layout.addLayout(scroll_row)
+
+        click_hdr = QLabel("MOUSE CLICKS & QUICK KEYS")
         click_hdr.setStyleSheet("font-size: 10px; font-weight: 800; color: #94A3B8; letter-spacing: 0.8px;")
         layout.addWidget(click_hdr)
 
@@ -153,8 +166,6 @@ class KeyCaptureDialog(QDialog):
             ("Left Click", "Mouse Left Click"),
             ("Right Click", "Mouse Right Click"),
             ("Middle Click", "Mouse Middle Click"),
-            ("Scroll Up", "Mouse Scroll Up"),
-            ("Scroll Down", "Mouse Scroll Down"),
         ):
             btn = AnimatedPillButton(label, variant="secondary", radius=8.0)
             btn.setFixedHeight(30)

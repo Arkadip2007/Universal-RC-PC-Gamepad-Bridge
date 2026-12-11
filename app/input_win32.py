@@ -170,6 +170,12 @@ def is_mouse_scroll_action(spec: str) -> bool:
     return normalize_key_spec(spec) in MOUSE_SCROLL_DIRS
 
 
+def is_mouse_curve_action(spec: str) -> bool:
+    """Return True if action supports Speed + Curve Graph (Mouse Move or Mouse Scroll)."""
+    canon = normalize_key_spec(spec)
+    return canon in MOUSE_MOVE_DIRS or canon in MOUSE_SCROLL_DIRS
+
+
 def is_vk_down(key_name: str) -> bool:
     vk = KEY_NAME_TO_VK.get(_KEY_LOOKUP.get(key_name.lower(), key_name))
     if vk is None:
@@ -192,6 +198,14 @@ def send_mouse_move(dx: int, dy: int) -> None:
         0,
         0,
     )
+
+
+def send_mouse_scroll(notches: int) -> None:
+    """Emit discrete mouse wheel notches (+Up / -Down) compatible with Windows apps and games."""
+    if notches == 0:
+        return
+    delta = ctypes.c_uint32(int(notches) * WHEEL_DELTA).value
+    _user32.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0)
 
 
 def send_tokens(tokens: Iterable[str], press: bool) -> None:

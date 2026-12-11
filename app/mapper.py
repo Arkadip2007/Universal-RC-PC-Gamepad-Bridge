@@ -12,8 +12,10 @@ from app.input_win32 import (
     MOUSE_MOVE_DIRS,
     MOUSE_SCROLL_DIRS,
     is_mouse_move_action,
+    is_mouse_scroll_action,
     normalize_key_spec,
     send_mouse_move,
+    send_mouse_scroll,
     send_tokens,
     split_combo,
 )
@@ -33,6 +35,7 @@ _MODIFIER_TOKENS = {"Shift", "LShift", "RShift", "Ctrl", "LCtrl", "RCtrl", "Alt"
 _REPEAT_INITIAL_DELAY_S = 0.42
 _REPEAT_INTERVAL_S = 0.04
 _MULTITAP_MIN_PULSE_S = 0.18
+SCROLL_RATE_SCALE = 1.5
 
 CURVE_PRESETS: dict[str, list[list[float]]] = {
     "Linear": [[0.0, 0.0], [0.25, 0.25], [0.5, 0.5], [0.75, 0.75], [1.0, 1.0]],
@@ -188,9 +191,11 @@ class MappingEngine:
         sender: Callable[[list[str], bool], None] = send_tokens,
         mouse_mover: Callable[[int, int], None] = send_mouse_move,
         clock: Callable[[], float] = time.monotonic,
+        scroll_sender: Callable[[int], None] = send_mouse_scroll,
     ) -> None:
         self._sender = sender
         self._mouse_mover = mouse_mover
+        self._scroll_sender = scroll_sender
         self._clock = clock
         self._token_owners: dict[str, set[str]] = {}
         self._tap_states: dict[str, _TapSequenceState] = {}
@@ -203,6 +208,9 @@ class MappingEngine:
         self._primed: bool = False
         self._mouse_frac_x: float = 0.0
         self._mouse_frac_y: float = 0.0
+        self._scroll_accum: float = 0.0
+        self._scroll_entered: set[str] = set()
+        self._last_scroll_t: float | None = None
         self.active_binding_ids: set[str] = set()
         self.computed_channels: dict[int, int] = {}
         self.suppressed_hardware_ids: set[int] = set()
@@ -260,6 +268,9 @@ class MappingEngine:
         self._primed = False
         self._mouse_frac_x = 0.0
         self._mouse_frac_y = 0.0
+        self._scroll_accum = 0.0
+        self._scroll_entered.clear()
+        self._last_scroll_t = None
         self.active_binding_ids.clear()
         self.suppressed_hardware_ids.clear()
 
@@ -504,9 +515,14 @@ class MappingEngine:
 
         desired_hold: dict[str, list[str]] = {}
         current_tap_inside: set[str] = set()
+        current_scroll_inside: set[str] = set()
         triggered_ids: set[str] = set()
         mouse_dx = 0.0
         mouse_dy = 0.0
+        scroll_rate = 0.0
+        immediate_scroll = 0
+        scroll_dt = 0.01 if self._last_scroll_t is None else max(0.0, min(0.1, now - self._last_scroll_t))
+        self._last_scroll_t = now
 
         for ch_cfg in profile.ordered_channels():
             if not ch_cfg.enabled:
@@ -532,6 +548,20 @@ class MappingEngine:
                     speed = binding.mouse_speed * compute_mouse_intensity(val, binding)
                     mouse_dx += ux * speed
                     mouse_dy += uy * speed
+                    continue
+
+                if is_mouse_scroll_action(binding.key):
+                    canon = normalize_key_spec(binding.key)
+                    sign = 1.0 if MOUSE_SCROLL_DIRS[canon] > 0 else -1.0
+                    intensity = compute_mouse_intensity(val, binding)
+                    scroll_rate += sign * (binding.mouse_speed * intensity * SCROLL_RATE_SCALE)
+                    current_scroll_inside.add(binding.id)
+                    if binding.id not in self._scroll_entered:
+                        self._scroll_entered.add(binding.id)
+                        if self._primed and (intensity >= 0.05 or not binding.mouse_proportional):
+                            if (sign > 0 and self._scroll_accum < 0.0) or (sign < 0 and self._scroll_accum > 0.0):
+                                self._scroll_accum = 0.0
+                            immediate_scroll += int(sign)
                     continue
 
                 tokens = split_combo(binding.key)
@@ -579,6 +609,20 @@ class MappingEngine:
         else:
             self._mouse_frac_x = 0.0
             self._mouse_frac_y = 0.0
+
+        self._scroll_entered.intersection_update(current_scroll_inside)
+        if immediate_scroll != 0:
+            self._scroll_sender(immediate_scroll)
+        elif current_scroll_inside and scroll_rate != 0.0:
+            if (scroll_rate > 0 and self._scroll_accum < 0.0) or (scroll_rate < 0 and self._scroll_accum > 0.0):
+                self._scroll_accum = 0.0
+            self._scroll_accum += scroll_rate * scroll_dt
+            whole_scroll = int(self._scroll_accum)
+            if whole_scroll != 0:
+                self._scroll_accum -= whole_scroll
+                self._scroll_sender(whole_scroll)
+        else:
+            self._scroll_accum = 0.0
 
         active_hold_owners: dict[str, list[str]] = {}
         for tok, owners in self._token_owners.items():

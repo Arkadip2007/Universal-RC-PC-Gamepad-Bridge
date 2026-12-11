@@ -39,7 +39,9 @@ from app.input_win32 import (
     HOTKEY_CHOICES,
     begin_high_res_timer,
     end_high_res_timer,
+    is_mouse_curve_action,
     is_mouse_move_action,
+    is_mouse_scroll_action,
     is_running_as_admin,
     is_vk_down,
     launch_elevated_copy,
@@ -1558,7 +1560,7 @@ class MainWindow(QMainWindow):
         b = self._find_binding(cid, bid)
         profile = self.settings.get_active_profile()
         ch_cfg = profile.channels.get(cid)
-        if b is None or ch_cfg is None or not is_mouse_move_action(b.key):
+        if b is None or ch_cfg is None or not is_mouse_curve_action(b.key):
             return
         spec = ch_cfg.to_meta()
         dlg = MouseCurveDialog(
@@ -1644,19 +1646,20 @@ class MainWindow(QMainWindow):
 
         ch_cfg = self.settings.get_active_profile().channels[self._selected_channel_id]
         spec = ch_cfg.to_meta()
-        is_mouse_move = is_mouse_move_action(b.key)
-        is_tap = (not is_mouse_move) and (b.mode == "tap")
+        is_curve = is_mouse_curve_action(b.key)
+        is_tap = (not is_curve) and (b.mode == "tap")
 
         self.drawer.insp_title.setText(f"{spec.code}")
         self.drawer.insp_key_btn.setText(f"{b.key}")
         self.drawer.insp_color_btn.set_swatch_color(b.color)
 
-        self.drawer.insp_mode_combo.setVisible(not is_mouse_move)
+        self.drawer.insp_mode_combo.setVisible(not is_curve)
         self.drawer.insp_tap_delay_spin.setVisible(is_tap)
         self.drawer.insp_tap_count_spin.setVisible(is_tap)
-        self.drawer.insp_speed_spin.setVisible(is_mouse_move)
-        self.drawer.insp_curve_btn.setVisible(is_mouse_move)
-        self.drawer.insp_prop_chk.setVisible(is_mouse_move)
+        self.drawer.insp_speed_spin.setVisible(is_curve)
+        self.drawer.insp_speed_spin.setSuffix(" sc" if is_mouse_scroll_action(b.key) else " px")
+        self.drawer.insp_curve_btn.setVisible(is_curve)
+        self.drawer.insp_prop_chk.setVisible(is_curve)
 
         widgets = (
             self.drawer.insp_mode_combo,
@@ -1706,7 +1709,7 @@ class MainWindow(QMainWindow):
             if (b.mode, b.tap_delay_ms, b.tap_count) != old_tap_sig:
                 self.engine.reset_tap_state(b.id)
 
-        is_tap = (not is_mouse_move_action(b.key)) and (b.mode == "tap")
+        is_tap = (not is_mouse_curve_action(b.key)) and (b.mode == "tap")
         self.drawer.insp_tap_delay_spin.setVisible(is_tap)
         self.drawer.insp_tap_count_spin.setVisible(is_tap)
         self._refresh_card(self._selected_channel_id)
@@ -1723,7 +1726,10 @@ class MainWindow(QMainWindow):
         spec = ch_cfg.to_meta()
         self.drawer.ch_code_lbl.setText(spec.code)
         if ch_cfg.source_kind == "mixup":
-            self.drawer.ch_type_lbl.setText("MIX-UP")
+            if ch_cfg.mix_rule and ch_cfg.mix_rule.analog_source_hw is not None:
+                self.drawer.ch_type_lbl.setText("ANALOG MIX")
+            else:
+                self.drawer.ch_type_lbl.setText("MIX-UP")
         elif spec.hw_group == "aux":
             self.drawer.ch_type_lbl.setText("HW AUX")
         else:
