@@ -3,8 +3,6 @@
   "description": "",
   "channel_order": [
     1,
-    7,
-    5,
     3,
     4
   ],
@@ -269,99 +267,6 @@
         }
       ],
       "mix_rule": null
-    },
-    "5": {
-      "channel_id": 5,
-      "name": "Aux SW1 (D2)",
-      "short_desc": "Auxiliary Switch 1 (CH5)",
-      "kind": "switch_2pos",
-      "source_kind": "hardware",
-      "hardware_channel": 5,
-      "accent_color": "#60A5FA",
-      "enabled": true,
-      "bindings": [
-        {
-          "key": "R",
-          "min_val": 1800,
-          "max_val": 2000,
-          "mode": "tap",
-          "tap_ms": 45,
-          "tap_delay_ms": 1000,
-          "tap_count": 0,
-          "mouse_speed": 14,
-          "mouse_proportional": true,
-          "mouse_curve": [
-            [
-              0.0,
-              0.0
-            ],
-            [
-              0.25,
-              0.08
-            ],
-            [
-              0.5,
-              0.28
-            ],
-            [
-              0.75,
-              0.62
-            ],
-            [
-              1.0,
-              1.0
-            ]
-          ],
-          "mouse_curve_smooth": true,
-          "color": "#38BDF8",
-          "enabled": true,
-          "id": "f2e1af12"
-        }
-      ],
-      "mix_rule": null
-    },
-    "7": {
-      "channel_id": 7,
-      "name": "r",
-      "short_desc": "CH-1 [1800–2000] ∧ CH-5 ON  •  Exclusive (20ms)",
-      "kind": "mixup",
-      "source_kind": "mixup",
-      "hardware_channel": null,
-      "accent_color": "#2DD4BF",
-      "enabled": true,
-      "bindings": [],
-      "mix_rule": {
-        "logic": "AND",
-        "conditions": [
-          {
-            "source_hw": 1,
-            "trigger": "range",
-            "min_val": 1800,
-            "max_val": 2000,
-            "start_taps": 2,
-            "stop_taps": 2,
-            "tap_gap_ms": 550,
-            "id": "019f3c7d"
-          },
-          {
-            "source_hw": 5,
-            "trigger": "range",
-            "min_val": 1800,
-            "max_val": 2000,
-            "start_taps": 2,
-            "stop_taps": 2,
-            "tap_gap_ms": 550,
-            "id": "87e93565"
-          }
-        ],
-        "conflict_mode": "exclusive",
-        "suppress_hw_ids": [
-          1,
-          5
-        ],
-        "observation_ms": 20,
-        "analog_source_hw": null
-      }
     }
   }
 }

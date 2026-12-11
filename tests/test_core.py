@@ -380,6 +380,62 @@ class TestVersion72Core(unittest.TestCase):
         reader.clear_packet_signal()
         self.assertFalse(reader.wait_for_packet(0.005))
 
+    def test_mix_rule_editor_suppression_persistence_and_threshold_slider(self) -> None:
+        """Verify selective Exclusive parent checkboxes (e.g. CH-5 only, or both CH-1 & CH-5) persist cleanly on reopen."""
+        import os
+        from PySide6.QtWidgets import QApplication
+        from app.widgets.channel_builder import MixRuleEditorWidget
+
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        app = QApplication.instance() or QApplication([])
+
+        # Case 1: Both CH-1 & CH-5 suppressed cleanly persist on reopen
+        r_both = MixRule(
+            logic="AND",
+            conditions=[
+                MixCondition(source_hw=1, trigger="range", min_val=1800, max_val=2000),
+                MixCondition(source_hw=5, trigger="range", min_val=1800, max_val=2000),
+            ],
+            conflict_mode="exclusive",
+            suppress_hw_ids=[1, 5],
+            observation_ms=20,
+        )
+        ed1 = MixRuleEditorWidget(r_both)
+        self.assertTrue(ed1._supp_checks[1].isChecked())
+        self.assertTrue(ed1._supp_checks[5].isChecked())
+        self.assertIn("Blocking: CH-1, CH-5", ed1.supp_hint_lbl.text())
+
+        # Uncheck CH-1 leaving ONLY CH-5 checked -> rebuild -> reopen -> MUST persist ONLY CH-5!
+        ed1._supp_checks[1].setChecked(False)
+        saved_ch5_only = ed1.build_rule()
+        self.assertEqual(saved_ch5_only.conflict_mode, "exclusive")
+        self.assertEqual(saved_ch5_only.suppress_hw_ids, [5])
+
+        ed2 = MixRuleEditorWidget(saved_ch5_only)
+        ed2.show()
+        self.assertFalse(ed2._supp_checks[1].isChecked())
+        self.assertTrue(ed2._supp_checks[5].isChecked())
+        self.assertTrue(ed2._supp_checks[1].isVisibleTo(ed2))
+        self.assertTrue(ed2._supp_checks[5].isVisibleTo(ed2))
+        self.assertIn("Blocking: CH-5", ed2.supp_hint_lbl.text())
+        self.assertIn("Active: CH-1", ed2.supp_hint_lbl.text())
+
+        # Case 2: Unchecking ALL parents switches cleanly to Co-Exist
+        ed2._supp_checks[5].setChecked(False)
+        saved_none = ed2.build_rule()
+        self.assertEqual(saved_none.conflict_mode, "coexist")
+
+        # Case 3: Slider <-> spinbox bidirectional sync on row 0
+        row0 = ed2._rows[0]
+        row0.range_slider.set_range(1620, 1940)
+        row0.range_slider.rangeChanged.emit(1620, 1940)
+        self.assertEqual(row0.min_spin.value(), 1620)
+        self.assertEqual(row0.max_spin.value(), 1940)
+        row0.min_spin.setValue(1550)
+        self.assertEqual(row0.range_slider.values(), (1550, 1940))
+        ed2.close()
+        app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()
