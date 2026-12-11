@@ -200,7 +200,13 @@ class MixRule:
         joiner = " ∧ " if self.logic == "AND" else " ∨ "
         cond_part = joiner.join(c.summary_text() for c in self.conditions)
         if self.conflict_mode == "exclusive":
-            prio = f"Exclusive ({self.observation_ms}ms)"
+            all_src = {c.source_hw for c in self.conditions}
+            supp = sorted(self.effective_suppressed_hw_ids())
+            if supp and len(supp) < len(all_src):
+                names = ",".join(f"CH-{h}" for h in supp)
+                prio = f"Exclusive[{names}] ({self.observation_ms}ms)"
+            else:
+                prio = f"Exclusive ({self.observation_ms}ms)"
         else:
             prio = "Co-Exist"
         return f"{cond_part}  •  {prio}"
