@@ -524,7 +524,7 @@ class ChannelCard(QFrame):
         self._apply_card_style()
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(12, 9, 12, 9)
+        root.setContentsMargins(12, 9, 20, 9)
         root.setSpacing(12)
 
         left_col = QVBoxLayout()
@@ -601,20 +601,20 @@ class ChannelCard(QFrame):
 
         move_col = QVBoxLayout()
         move_col.setContentsMargins(0, 0, 0, 0)
-        move_col.setSpacing(2)
+        move_col.setSpacing(3)
 
         arrow_font = self.font()
-        arrow_font.setPointSize(7)
+        arrow_font.setPointSize(8)
 
-        self.up_btn = AnimatedPillButton("▲", variant="secondary", radius=4.0, shimmer_on_hover=False)
+        self.up_btn = AnimatedPillButton("▲", variant="secondary", radius=6.0, shimmer_on_hover=False)
         self.up_btn.setFont(arrow_font)
-        self.up_btn.setFixedSize(26, 14)
+        self.up_btn.setFixedSize(21, 18)
         self.up_btn.setToolTip("Move channel up")
         self.up_btn.clicked.connect(lambda: self.moveRequested.emit(self.config.channel_id, -1))
 
-        self.down_btn = AnimatedPillButton("▼", variant="secondary", radius=4.0, shimmer_on_hover=False)
+        self.down_btn = AnimatedPillButton("▼", variant="secondary", radius=6.0, shimmer_on_hover=False)
         self.down_btn.setFont(arrow_font)
-        self.down_btn.setFixedSize(26, 14)
+        self.down_btn.setFixedSize(21, 18)
         self.down_btn.setToolTip("Move channel down")
         self.down_btn.clicked.connect(lambda: self.moveRequested.emit(self.config.channel_id, 1))
 
@@ -638,40 +638,36 @@ class ChannelCard(QFrame):
         root.addWidget(self.summary_lbl, 1)
 
         btn_col = QVBoxLayout()
-        btn_col.setContentsMargins(0, 0, 0, 0)
+        btn_col.setContentsMargins(0, 4, 0, 4)
         btn_col.setSpacing(5)
         btn_wrap = QWidget()
-        btn_wrap.setFixedWidth(90)
+        btn_wrap.setFixedWidth(84)
         btn_wrap.setStyleSheet("background: transparent;")
         btn_wrap.setLayout(btn_col)
 
-        top_right = QHBoxLayout()
-        top_right.setContentsMargins(0, 0, 0, 0)
-        top_right.addStretch(1)
-        self.delete_ch_btn = QPushButton("✕")
-        self.delete_ch_btn.setFixedSize(20, 18)
+        self.delete_ch_btn = QPushButton("✕", self)
+        self.delete_ch_btn.setFixedSize(16, 16)
         self.delete_ch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete_ch_btn.setToolTip("Delete this channel")
         self.delete_ch_btn.setStyleSheet(
             """
             QPushButton {
-                background-color: #0B152A;
-                color: #94A3B8;
-                border: 1px solid #1B2D4F;
+                background-color: transparent;
+                color: rgba(148, 163, 184, 0.42);
+                border: 1px solid transparent;
                 border-radius: 5px;
                 padding: 0px;
-                font-size: 11px;
+                font-size: 9px;
                 font-weight: 700;
             }
             QPushButton:hover {
-                background-color: #4C0519;
-                color: #FB7185;
-                border-color: #FB7185;
+                background-color: rgba(153, 27, 27, 0.55);
+                color: #FCA5A5;
+                border: 1px solid #F87171;
             }
             """
         )
         self.delete_ch_btn.clicked.connect(lambda: self.deleteChannelRequested.emit(self.config.channel_id))
-        top_right.addWidget(self.delete_ch_btn)
 
         self.add_btn = AnimatedPillButton("+ Bind", variant="primary", radius=8.0)
         self.add_btn.setFixedHeight(28)
@@ -682,11 +678,12 @@ class ChannelCard(QFrame):
         self.remove_btn.setEnabled(False)
         self.remove_btn.clicked.connect(lambda: self.removeRequested.emit(self.config.channel_id))
 
-        btn_col.addLayout(top_right)
+        btn_col.addStretch(1)
         btn_col.addWidget(self.add_btn)
         btn_col.addWidget(self.remove_btn)
         btn_col.addStretch(1)
         root.addWidget(btn_wrap)
+        self._position_corner_delete()
 
     def _accent_hex(self) -> str:
         if self.config.accent_color:
@@ -722,6 +719,14 @@ class ChannelCard(QFrame):
             }}
             """
         )
+
+    def _position_corner_delete(self) -> None:
+        self.delete_ch_btn.move(max(0, self.width() - 21), 5)
+        self.delete_ch_btn.raise_()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._position_corner_delete()
 
     def set_channel_selected(self, selected: bool) -> None:
         if self._channel_selected != selected:

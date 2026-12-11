@@ -326,12 +326,36 @@ class MappingEngine:
         now: float,
     ) -> tuple[dict[int, int], set[int]]:
         """Evaluate Mix-Up rules, virtual values, parent suppression, and observation delays."""
+        ordered = profile.ordered_channels()
+        if not any(
+            ch_cfg.source_kind == "mixup" and ch_cfg.mix_rule is not None and ch_cfg.enabled
+            for ch_cfg in ordered
+        ):
+            # 0 ms pure fast-path when no Mix-Up rules are active: bypass all condition,
+            # suppression, release-guard, and observation-window work.
+            if self._cond_states:
+                self._cond_states.clear()
+            if self._hw_obs_start:
+                self._hw_obs_start.clear()
+            if self._hw_release_guard_until:
+                self._hw_release_guard_until.clear()
+            if self._prev_suppressed_hw:
+                self._prev_suppressed_hw.clear()
+
+            eval_channels = dict(hw_vals)
+            for ch_cfg in ordered:
+                if ch_cfg.source_kind == "mixup" and ch_cfg.mix_rule is not None:
+                    eval_channels[ch_cfg.channel_id] = (
+                        RC_CENTER if ch_cfg.mix_rule.analog_source_hw else RC_MIN
+                    )
+            return eval_channels, set()
+
         eval_channels: dict[int, int] = dict(hw_vals)
         valid_cond_keys: set[tuple[int, str]] = set()
         mix_info: list[tuple[ChannelConfig, bool, dict[int, bool]]] = []
         suppressed_hw_ids: set[int] = set()
 
-        for ch_cfg in profile.ordered_channels():
+        for ch_cfg in ordered:
             if ch_cfg.source_kind != "mixup" or ch_cfg.mix_rule is None:
                 continue
             rule = ch_cfg.mix_rule
@@ -365,6 +389,18 @@ class MappingEngine:
         # Remove stale condition trackers for deleted Mix-Up channels/rules
         for k in [key for key in self._cond_states if key not in valid_cond_keys]:
             del self._cond_states[k]
+
+        if not any(
+            cfg.mix_rule is not None and cfg.mix_rule.conflict_mode == "exclusive"
+            for cfg, _, _ in mix_info
+        ):
+            if self._hw_obs_start:
+                self._hw_obs_start.clear()
+            if self._hw_release_guard_until:
+                self._hw_release_guard_until.clear()
+            if self._prev_suppressed_hw:
+                self._prev_suppressed_hw.clear()
+            return eval_channels, set()
 
         # Trailing release guard: prevent ghost parent clicks if two switches release slightly apart
         released_from_supp = self._prev_suppressed_hw - suppressed_hw_ids

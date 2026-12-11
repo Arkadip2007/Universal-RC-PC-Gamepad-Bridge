@@ -323,6 +323,63 @@ class TestVersion72Core(unittest.TestCase):
         rp = build_racing_preset("NFS")
         self.assertEqual(len(rp.ordered_channels()), 7)
 
+    def test_zero_latency_direct_fast_path_and_serial_ch7_ignored(self) -> None:
+        """Profiles with zero Mix-Ups (like NFS) execute with 0 ms observation delay and ignore serial CH7."""
+        events: list[tuple[tuple[str, ...], bool]] = []
+        clk = FakeClock()
+
+        def fake_send(tokens, press):
+            events.append((tuple(tokens), press))
+
+        p = Profile(name="NFSDirect")
+        for cid in (1, 3, 4):
+            p.add_hardware_channel(cid)
+        p.channels[1].bindings = [
+            RangeBinding("Up", 1580, 2000, "hold"),
+            RangeBinding("Down", 1000, 1420, "hold"),
+        ]
+        p.channels[3].bindings = [
+            RangeBinding("X", 1580, 2000, "hold"),
+            RangeBinding("Q", 1000, 1420, "hold"),
+        ]
+        p.channels[4].bindings = [
+            RangeBinding("Right", 1580, 2000, "hold"),
+            RangeBinding("Left", 1000, 1420, "hold"),
+        ]
+        settings = AppSettings(active_profile="NFSDirect", profiles={"NFSDirect": p}).ensure_defaults()
+        engine = MappingEngine(sender=fake_send, mouse_mover=lambda dx, dy: None, clock=clk)
+
+        # Even if firmware serial packet reports CH7=2000 alongside analog inputs,
+        # MappingEngine fires CH-1/CH-4 immediately on frame 1 with empty Mix-Up trackers and ignores serial CH7.
+        ch = {1: 1850, 2: 1500, 3: 1500, 4: 1850, 5: 2000, 6: 2000, 7: 2000}
+        active = engine.process_frame(ch, settings, True, True)
+        self.assertEqual(engine._cond_states, {})
+        self.assertEqual(engine._hw_obs_start, {})
+        self.assertEqual(engine._hw_release_guard_until, {})
+        self.assertEqual(engine.suppressed_hardware_ids, set())
+        pressed = {tok for toks, press in events if press for tok in toks}
+        self.assertEqual(pressed, {"Up", "Right"})
+        self.assertEqual(len(active), 2)
+
+        # Next frame returns to neutral -> immediate release
+        events.clear()
+        ch[1] = 1500
+        ch[4] = 1500
+        engine.process_frame(ch, settings, True, True)
+        released = {tok for toks, press in events if not press for tok in toks}
+        self.assertEqual(released, {"Up", "Right"})
+
+    def test_serial_packet_event_wakeup(self) -> None:
+        from app.serial_reader import SerialReceiverReader
+
+        reader = SerialReceiverReader()
+        reader.clear_packet_signal()
+        self.assertFalse(reader.wait_for_packet(0.005))
+        reader.wake()
+        self.assertTrue(reader.wait_for_packet(0.05))
+        reader.clear_packet_signal()
+        self.assertFalse(reader.wait_for_packet(0.005))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,23 @@ from typing import Iterable
 import pydirectinput
 
 pydirectinput.FAILSAFE = False
-pydirectinput.PAUSE = 0.001
+pydirectinput.PAUSE = 0.0
+
+
+def begin_high_res_timer() -> bool:
+    """Request 1 ms Windows timer resolution to eliminate 15.6 ms wait jitter."""
+    try:
+        return int(ctypes.windll.winmm.timeBeginPeriod(1)) == 0
+    except Exception:
+        return False
+
+
+def end_high_res_timer() -> None:
+    """Release the 1 ms Windows timer resolution request."""
+    try:
+        ctypes.windll.winmm.timeEndPeriod(1)
+    except Exception:
+        pass
 
 MOUSEEVENTF_MOVE = 0x0001
 MOUSEEVENTF_LEFTDOWN = 0x0002
@@ -197,9 +213,9 @@ def send_tokens(tokens: Iterable[str], press: bool) -> None:
             if pdi_key:
                 try:
                     if press:
-                        pydirectinput.keyDown(pdi_key, _pause=True)
+                        pydirectinput.keyDown(pdi_key, _pause=False)
                     else:
-                        pydirectinput.keyUp(pdi_key, _pause=True)
+                        pydirectinput.keyUp(pdi_key, _pause=False)
                 except Exception:
                     pass
 
