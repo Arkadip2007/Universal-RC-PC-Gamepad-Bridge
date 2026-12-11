@@ -499,6 +499,14 @@ class Profile:
         return self
 
     def ordered_channels(self) -> list[ChannelConfig]:
+        """Return channels in display/evaluation order with zero-cost fast path."""
+        channels = self.channels
+        order = self.channel_order
+        if len(order) == len(channels):
+            try:
+                return [channels[cid] for cid in order]
+            except KeyError:
+                pass
         self.ensure_normalized()
         return [self.channels[cid] for cid in self.channel_order]
 

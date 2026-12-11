@@ -167,8 +167,13 @@ class MonitorCalibrationTab(QWidget):
         aux_grid.setSpacing(8)
         for row_idx, cid in enumerate((5, 6, 7)):
             spec = CHANNEL_SPECS[cid - 1]
-            name_lbl = QLabel(f"{spec.code} · {spec.name.split()[0]}")
+            label_txt = "CH-7 · TX Sw (Diag)" if cid == 7 else f"{spec.code} · {spec.name.split()[0]}"
+            name_lbl = QLabel(label_txt)
             name_lbl.setStyleSheet("color: #93C5FD; font-size: 11px; font-weight: 600; border: none;")
+            if cid == 7:
+                name_lbl.setToolTip(
+                    "Raw serial CH7 flag from firmware (diagnostic display only; ignored by Range Mapper)"
+                )
             val_lbl = QLabel("OFF (1000)")
             val_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             val_lbl.setFixedWidth(108)

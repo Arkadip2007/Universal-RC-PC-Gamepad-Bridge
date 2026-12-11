@@ -37,6 +37,8 @@ from app import __app_name__, __version__
 from app.app_icon import build_app_icon, render_app_pixmap
 from app.input_win32 import (
     HOTKEY_CHOICES,
+    begin_high_res_timer,
+    end_high_res_timer,
     is_mouse_move_action,
     is_running_as_admin,
     is_vk_down,
@@ -700,7 +702,7 @@ class MainWindow(QMainWindow):
         lbl2 = QLabel("Engine Polling Rate (Hz):")
         lbl2.setStyleSheet("border: none; color: #BAE6FD;")
         self.poll_combo = QComboBox()
-        for hz in (60, 100, 144):
+        for hz in (60, 100, 144, 250):
             self.poll_combo.addItem(f"{hz} Hz", hz)
         idx = self.poll_combo.findData(self.settings.poll_hz)
         if idx >= 0:
@@ -912,6 +914,7 @@ class MainWindow(QMainWindow):
     def _shutdown_engine(self) -> None:
         self._poll_timer.stop()
         self._worker_stop.set()
+        self.reader.wake()
         if self._worker_thread.is_alive():
             self._worker_thread.join(timeout=1.5)
         with self._engine_lock:
@@ -1014,40 +1017,47 @@ class MainWindow(QMainWindow):
 
     # --- Background Engine Worker & UI Sync ---
     def _engine_worker(self) -> None:
-        while not self._worker_stop.is_set():
-            t0 = time.monotonic()
-            hz = 100
-            try:
-                with self._engine_lock:
-                    hk_down = is_vk_down(self.settings.toggle_hotkey)
-                    if hk_down and not self._prev_hotkey_down:
-                        self.output_enabled = not self.output_enabled
-                        if not self.output_enabled:
-                            self.engine.release_all()
-                    self._prev_hotkey_down = hk_down
+        high_res = begin_high_res_timer()
+        try:
+            while not self._worker_stop.is_set():
+                t0 = time.monotonic()
+                hz = 100
+                try:
+                    self.reader.clear_packet_signal()
+                    with self._engine_lock:
+                        hk_down = is_vk_down(self.settings.toggle_hotkey)
+                        if hk_down and not self._prev_hotkey_down:
+                            self.output_enabled = not self.output_enabled
+                            if not self.output_enabled:
+                                self.engine.release_all()
+                        self._prev_hotkey_down = hk_down
 
-                    snap = self.reader.read_snapshot(self.settings)
-                    if self.cal_session.active and snap.receiving_packets:
-                        self.cal_session.update(snap.raw_axes)
+                        snap = self.reader.read_snapshot(self.settings)
+                        if self.cal_session.active and snap.receiving_packets:
+                            self.cal_session.update(snap.raw_axes)
 
-                    active_ids = set(
-                        self.engine.process_frame(
-                            snap.channels,
-                            self.settings,
-                            output_enabled=self.output_enabled,
-                            connected=snap.receiving_packets,
+                        active_ids = set(
+                            self.engine.process_frame(
+                                snap.channels,
+                                self.settings,
+                                output_enabled=self.output_enabled,
+                                connected=snap.receiving_packets,
+                            )
                         )
-                    )
-                    self._latest_snap = snap
-                    self._latest_active_ids = active_ids
-                    self._latest_computed = dict(self.engine.computed_channels)
-                    self._latest_suppressed = set(self.engine.suppressed_hardware_ids)
-                    hz = max(30, self.settings.poll_hz)
-            except Exception:
-                pass
+                        self._latest_snap = snap
+                        self._latest_active_ids = active_ids
+                        self._latest_computed = dict(self.engine.computed_channels)
+                        self._latest_suppressed = set(self.engine.suppressed_hardware_ids)
+                        hz = max(30, self.settings.poll_hz)
+                except Exception:
+                    pass
 
-            elapsed = time.monotonic() - t0
-            self._worker_stop.wait(max(0.002, (1.0 / hz) - elapsed))
+                elapsed = time.monotonic() - t0
+                wait_dt = max(0.001, (1.0 / hz) - elapsed)
+                self.reader.wait_for_packet(wait_dt)
+        finally:
+            if high_res:
+                end_high_res_timer()
 
     def _live_value_for_channel(
         self,

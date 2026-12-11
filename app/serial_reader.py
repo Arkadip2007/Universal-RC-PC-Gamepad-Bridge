@@ -141,6 +141,7 @@ class SerialReceiverReader:
         self._lock = threading.RLock()
         self._ser: serial.Serial | None = None
         self._stop_event = threading.Event()
+        self._packet_event = threading.Event()
         self._thread: threading.Thread | None = None
 
         self._port_name: str = ""
@@ -184,6 +185,7 @@ class SerialReceiverReader:
 
     def disconnect(self) -> None:
         self._stop_event.set()
+        self._packet_event.set()
         ser_to_close: serial.Serial | None = None
         with self._lock:
             ser_to_close = self._ser
@@ -244,6 +246,7 @@ class SerialReceiverReader:
                     self._packet_times.append(now)
                     self._in_failsafe = False
                     self._telemetry_muted = False
+                self._packet_event.set()
             else:
                 with self._lock:
                     if "MUTED" in line or "Click D5 6-times" in line:
@@ -253,6 +256,18 @@ class SerialReceiverReader:
                     if "Failsafe" in line:
                         self._in_failsafe = True
                     self._log_lines.append(line)
+
+    def clear_packet_signal(self) -> None:
+        """Reset packet arrival flag immediately before reading a snapshot."""
+        self._packet_event.clear()
+
+    def wait_for_packet(self, timeout: float) -> bool:
+        """Wait for the next parsed serial packet or until timeout elapses."""
+        return self._packet_event.wait(timeout)
+
+    def wake(self) -> None:
+        """Wake a waiting engine loop immediately (e.g. during shutdown)."""
+        self._packet_event.set()
 
     def read_snapshot(self, settings: AppSettings) -> ReceiverSnapshot:
         now = time.monotonic()
